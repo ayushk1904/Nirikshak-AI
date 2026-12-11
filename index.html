@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#111613" />
+    <meta name="description" content="Nirikshak AI — review drone patrols, trace detections, and inspect the evidence behind every alert." />
+    <title>Nirikshak AI · Patrol review</title>
+    <script>
+      // Apply the saved theme before styles load to avoid a flash on reload.
+      try { document.documentElement.dataset.theme = localStorage.getItem('nirikshak-theme') === 'light' ? 'light' : 'dark'; }
+      catch { document.documentElement.dataset.theme = 'dark'; }
+    </script>
+    <link rel="icon" href="./public/logo-dark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./src/styles.css" />
+    <link rel="stylesheet" href="./src/themes.css" />
+    <script type="module" src="./src/app.js"></script>
+  </head>
+  <body><div id="app"></div></body>
+</html>

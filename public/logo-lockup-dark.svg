@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1050 240">
+  <title>Nirikshak AI</title>
+  <defs>
+    <mask id="camera-cutout" maskUnits="userSpaceOnUse" x="82" y="82" width="76" height="76">
+      <rect x="82" y="82" width="76" height="76" fill="#fff"/>
+      <circle cx="120" cy="120" r="24" fill="#000"/>
+    </mask>
+  </defs>
+  <g>
+    <g fill="none" stroke="#fff" stroke-width="7"><path d="m61 61 26 26m66 66 26 26M179 61l-26 26m-66 66-26 26"/></g>
+    <g fill="none" stroke-width="8">
+      <circle cx="40" cy="40" r="30" stroke="#0ca68e"/>
+      <circle cx="200" cy="40" r="30" stroke="#fff"/>
+      <circle cx="40" cy="200" r="30" stroke="#fff"/>
+      <circle cx="200" cy="200" r="30" stroke="#0ca68e"/>
+    </g>
+    <rect x="82" y="82" width="76" height="76" rx="17" fill="#fff" mask="url(#camera-cutout)"/>
+    <circle cx="120" cy="120" r="13.5" fill="#0ca68e"/>
+  </g>
+  <text x="285" y="157" fill="#fff" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="110" font-weight="700">Nirikshak <tspan fill="#0ca68e">AI</tspan></text>
+</svg>
