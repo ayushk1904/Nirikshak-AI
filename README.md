@@ -119,7 +119,35 @@ To prepare a separate review set from completed recordings later, use `python sc
 
 Existing GitHub Pages site: https://ayushk1904.github.io/Nirikshak-AI/
 
-GitHub Pages can host the frontend but cannot execute the Python/PyTorch upload-analysis service. This version needs the running Node/Python service for uploads. On a static-only host the app explains that the analysis service is unavailable instead of showing sample results for an uploaded video. A public deployment with uploads will need a server that runs this backend and has the model weights available.
+GitHub Pages cannot execute the Python/PyTorch upload-analysis service. Its page redirects visitors to the complete Hugging Face Gradio/ZeroGPU workspace at https://huggingface.co/spaces/ayushk1904/nirikshak-ai. Local and Hugging Face URLs serve the dashboard directly.
+
+### Free Hugging Face ZeroGPU deployment
+
+This deployment keeps the existing dashboard, uploads, incremental results, playback, tracking, and JSON exports. A Gradio server handles GPU allocation and proxies the existing Node service. The browser uses the Gradio JavaScript client so Hugging Face applies the visitor's authentication and GPU quota. Local `npm start` continues to use the persistent local worker.
+
+```sh
+npm run prepare:space
+```
+
+Upload the **contents** of `artifacts/huggingface-space/` to a public **Gradio / ZeroGPU** Space such as `ayushk1904/nirikshak-ai`. This folder includes the selected model as `models/model.pt`, the app source, and the deployment dependencies. It excludes uploaded videos, generated samples, training artifacts, credentials, and the Python environment. Set `NIRIKSHAK_MODEL` before packaging if multiple `.pt` files exist. Preparing again replaces this staging directory.
+
+For the browser uploader, upload all six files in `artifacts/huggingface-upload/` instead. This equivalent flat package expands `application.zip` at startup, preserving all source and model paths without manual folder uploads.
+
+For CLI deployment after signing in with `huggingface_hub.login()`, run `python scripts/deploy-space.py --check`, then `python scripts/deploy-space.py`. The helper uploads only the six prepared files and refuses to deploy to a Space that is not already configured for free ZeroGPU. Access tokens stay in your local Hugging Face credential store.
+
+Open the app through its Hugging Face Space page. Do not select paid GPU hardware. Eligible free personal accounts can host up to two ZeroGPU Spaces; see [current eligibility and quota rules](https://huggingface.co/docs/hub/spaces-zerogpu). Free GPU access is shared and on demand: waiting, sleeping, and exhausted daily quotas are expected. It is independent of your PC, but is not an always-running dedicated GPU.
+
+Each callback requests at most **120 seconds of GPU time**. Start with short recordings. If a long video exceeds the allocation, analysis fails rather than being reported complete. Videos and results use temporary Space storage and can disappear after sleep, restart, or redeployment. Anyone with a session's unguessable link can read its video and results. Only one recording is analyzed at a time.
+
+To verify the adapter locally (this uses your local CPU/GPU, not ZeroGPU quota):
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install gradio==6.33.0 spaces
+$env:NIRIKSHAK_MODEL = (Resolve-Path 'models/skyPeak-11n_best (1).pt').Path
+.\.venv\Scripts\python.exe deploy/huggingface/app.py
+```
+
+Open `http://localhost:7860`. Node's internal port 5173 must be available. The hosted adapter disables subprocess GPU decoding because FFmpeg cannot inherit a ZeroGPU allocation; GPU inference and tracking remain enabled.
 
 Configure the repository's GitHub Pages publishing source separately. There is no deployment workflow file bundled with this implementation. Raw weights, source videos, and user uploads are ignored by Git.
 

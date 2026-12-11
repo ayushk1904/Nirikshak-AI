@@ -6,12 +6,12 @@ export function validateVideo(file, limit = 1024 ** 3) {
   return '';
 }
 
-const unavailable = 'Video analysis needs the local app. Run npm start and open http://localhost:5173.';
+const unavailable = 'The analysis service is unavailable. Open the hosted Nirikshak AI workspace, or retry when it has finished waking up.';
 export const isAnalyzing = phase => ['uploading', 'loading', 'processing'].includes(phase);
 
 export function createUploadController({ onUpdate, onResults }) {
-  const state = { phase: 'idle', available: null, error: '', name: '', progress: 0, sampleCount: 0, jobId: null, maxUploadBytes: 1024 ** 3, processingFps: null, etaSeconds: null, accelerated: false };
-  let request, timer, generation = 0, resultCount = 0, completedResults = false, accumulated = null;
+  const state = { phase: 'idle', available: null, runtime: 'local', error: '', name: '', progress: 0, sampleCount: 0, jobId: null, maxUploadBytes: 1024 ** 3, processingFps: null, etaSeconds: null, accelerated: false };
+  let request, cloudSubmission, timer, generation = 0, resultCount = 0, completedResults = false, accumulated = null;
   async function api(url, options) {
     const response = await fetch(url, { cache: 'no-store', ...options });
     if (!response.headers.get('content-type')?.includes('application/json')) throw new Error(unavailable);
@@ -20,7 +20,7 @@ export function createUploadController({ onUpdate, onResults }) {
     return body;
   }
   async function checkHealth() {
-    try { const health = await api('/api/health', { signal: AbortSignal.timeout(5000) }); state.available = health.available; state.maxUploadBytes = health.maxUploadBytes; state.error = ''; }
+    try { const health = await api('/api/health', { signal: AbortSignal.timeout(15000) }); state.available = health.available; state.runtime = health.runtime || 'local'; state.maxUploadBytes = health.maxUploadBytes; state.error = ''; }
     catch (error) { state.available = false; state.error = error.message === 'Failed to fetch' ? unavailable : error.message; }
     onUpdate();
   }
@@ -79,17 +79,33 @@ export function createUploadController({ onUpdate, onResults }) {
       if (version !== generation) { if (job.id) fetch(`/api/jobs/${job.id}/cancel`, { method: 'POST' }).catch(() => {}); return; }
       Object.assign(state, { jobId: job.id, phase: job.status, progress: 0 });
       onUpdate();
+      if (state.runtime === 'zerogpu') {
+        import('./cloud-gpu.js').then(({ submitCloudAnalysis }) => submitCloudAnalysis(job.id, submission => {
+          if (version !== generation) submission.cancel();
+          else cloudSubmission = submission;
+        })).catch(async error => {
+          if (version !== generation || ['cancelled', 'complete'].includes(state.phase)) return;
+          ++generation; clearTimeout(timer);
+          await api(`/api/jobs/${job.id}/cancel`, { method: 'POST' }).catch(() => {});
+          state.phase = 'failed'; state.error = error.message; onUpdate();
+        });
+      }
       poll(version);
     } catch (error) { if (version === generation) { state.phase = 'failed'; state.error = error.message; onUpdate(); } }
   }
   async function cancel() {
+    ++generation; clearTimeout(timer);
+    const submission = cloudSubmission; cloudSubmission = null;
+    // Ignore queue cancellation errors; the session API also signals a running
+    // callback. Invalidate earlier callbacks before cancelling the queue.
+    Promise.resolve(submission?.cancel()).catch(() => {});
     if (state.phase === 'uploading') {
-      ++generation; clearTimeout(timer); request?.abort(); state.phase = 'cancelled'; state.error = ''; onUpdate(); return;
+      request?.abort(); state.phase = 'cancelled'; state.error = ''; onUpdate(); return;
     }
     if (!state.jobId) return;
     try {
       await api(`/api/jobs/${state.jobId}/cancel`, { method: 'POST' });
-      ++generation; clearTimeout(timer); state.phase = 'cancelled'; state.error = ''; onUpdate();
+      state.phase = 'cancelled'; state.error = ''; onUpdate();
     } catch (error) { state.error = `Could not cancel analysis: ${error.message}`; onUpdate(); }
   }
   async function resume(jobId) {

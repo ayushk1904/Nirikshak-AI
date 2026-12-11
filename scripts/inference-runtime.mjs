@@ -3,8 +3,10 @@ import { readFile, stat } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
 import { projectPython } from './python-runtime.mjs';
+import { createZeroGpuRuntime } from './zerogpu-runtime.mjs';
 
 export function createInferenceRuntime(project) {
+  if (process.env.NIRIKSHAK_RUNTIME === 'zerogpu') return createZeroGpuRuntime();
   let worker = null, closed = false;
   async function warm(model) {
     const key = `${model}:${(await stat(model)).mtimeMs}`;

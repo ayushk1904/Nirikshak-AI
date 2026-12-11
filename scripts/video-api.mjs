@@ -12,7 +12,7 @@ const PROJECT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const terminal = status => ['complete', 'failed', 'cancelled'].includes(status);
 const json = (res, status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify(data)); };
 
-export function createVideoApi({ storageRoot = path.join(PROJECT, 'artifacts', 'uploads'), modelDirectory = path.join(PROJECT, 'models'), maxUploadBytes = 1024 ** 3, runInference } = {}) {
+export function createVideoApi({ storageRoot = process.env.NIRIKSHAK_STORAGE || path.join(PROJECT, 'artifacts', 'uploads'), modelDirectory = path.join(PROJECT, 'models'), maxUploadBytes = 1024 ** 3, runInference } = {}) {
   const runtime = runInference ? null : createInferenceRuntime(PROJECT);
   const infer = runInference || runtime.run;
   const jobs = new Map();
@@ -74,7 +74,7 @@ export function createVideoApi({ storageRoot = path.join(PROJECT, 'artifacts', '
       if (!url.pathname.startsWith('/api/')) return null;
       if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}` && req.headers.origin !== `https://${req.headers.host}`) { json(res, 403, { error: 'Use the upload page from this app.' }); return; }
       if (url.pathname === '/api/health' && req.method === 'GET') {
-        try { const model = await modelFile(); json(res, 200, { available: true, model: path.basename(model), maxUploadBytes, busy: Boolean(activeJob), runtimeReady: runtime?.ready ?? true }); }
+        try { const model = await modelFile(); json(res, 200, { available: true, model: path.basename(model), maxUploadBytes, busy: Boolean(activeJob), runtimeReady: runtime?.ready ?? true, runtime: process.env.NIRIKSHAK_RUNTIME === 'zerogpu' ? 'zerogpu' : 'local' }); }
         catch (error) { json(res, 503, { available: false, error: error.message, maxUploadBytes }); }
         return;
       }

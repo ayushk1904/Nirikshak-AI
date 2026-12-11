@@ -58,6 +58,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const port = Number(portFlag >= 0 ? process.argv[portFlag + 1] : process.env.PORT || 5173);
   const videoApi = createVideoApi();
   const server = createStaticServer(process.argv.includes('--dist') ? 'dist' : '.', { videoApi });
-  server.listen(port, '127.0.0.1', () => console.log(`Nirikshak AI is ready at http://localhost:${port}`));
+  const host = process.env.HOST || '127.0.0.1';
+  // Cloud hosts route traffic into the container through its external interface.
+  server.listen(port, host, () => console.log(`Nirikshak AI is ready on ${host}:${port}`));
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { videoApi.close(); server.close(() => process.exit(0)); });
 }

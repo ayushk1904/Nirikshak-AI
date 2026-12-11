@@ -74,7 +74,7 @@ def analyze(video_path, model_path, output, asset_base, emit=lambda event: None,
         track_classes = TrackClasses()
         scale = min(1.0, image_size / max(width, height))
         working_size = (max(1, round(width * scale)), max(1, round(height * scale)))
-        if accelerated:
+        if accelerated and os.environ.get('NIRIKSHAK_GPU_DECODE', '1') != '0':
             try:
                 from gpu_decoder import GPUDecoder
                 decoder = GPUDecoder(video_path, working_size, selected_device, output / 'decoder.log')
