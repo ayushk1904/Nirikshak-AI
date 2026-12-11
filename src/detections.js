@@ -1,4 +1,4 @@
-// The dashboard consumes saved inference results; model execution stays in Python.
+// The dashboard consumes normalized inference results from Python or WebGPU.
 import { stabilizeTrackClasses } from './track-classes.js';
 export const escapeHtml = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 
@@ -38,13 +38,14 @@ export function objectAppearanceHistory(frames, sampleInterval, absenceSeconds =
   return [...objects.values()].map(object => ({ ...object, appearanceCount: object.appearances.length }));
 }
 
-export function createDetectionPatrol(data) {
-  if (data.schemaVersion !== 1 || !data.frames?.length || !assetPath(data.video?.url) || !Number.isFinite(data.video.duration) || data.video.duration <= 0 || !Number.isFinite(data.sampleInterval) || data.sampleInterval <= 0) throw new Error('Invalid detection manifest.');
+export function createDetectionPatrol(data, { localAssetUrls = new Set() } = {}) {
+  const validAsset = value => assetPath(value) || (typeof value === 'string' && value.startsWith('blob:') && localAssetUrls.has(value));
+  if (data.schemaVersion !== 1 || !data.frames?.length || !validAsset(data.video?.url) || !Number.isFinite(data.video.duration) || data.video.duration <= 0 || !Number.isFinite(data.sampleInterval) || data.sampleInterval <= 0) throw new Error('Invalid detection manifest.');
   if (![data.video.width, data.video.height, data.video.fps, data.video.frameCount].every(value => Number.isFinite(value) && value > 0) || typeof data.model?.file !== 'string' || !Number.isFinite(data.model.confidenceThreshold) || data.model.confidenceThreshold <= 0 || data.model.confidenceThreshold > 1) throw new Error('Invalid video or model metadata.');
   let previousSeconds = -1;
   const preparedFrames = data.analysis?.status === 'processing' && data.tracking?.classConsistency === 'weighted-track-consensus' ? data.frames : stabilizeTrackClasses(data.frames);
   const frames = preparedFrames.map((sample, index) => {
-    if (!Number.isFinite(sample.seconds) || sample.seconds <= previousSeconds || sample.seconds >= data.video.duration || !assetPath(sample.image) || !Array.isArray(sample.detections)) throw new Error('Invalid sampled frame.');
+    if (!Number.isFinite(sample.seconds) || sample.seconds <= previousSeconds || sample.seconds >= data.video.duration || !validAsset(sample.image) || !Array.isArray(sample.detections)) throw new Error('Invalid sampled frame.');
     previousSeconds = sample.seconds;
     const counts = Object.create(null);
     for (const detection of sample.detections) {
@@ -68,7 +69,7 @@ export function createDetectionPatrol(data) {
   const objectHistory = objectAppearanceHistory(frames, data.sampleInterval);
   const repeatedObjects = objectHistory.filter(object => object.appearanceCount >= 2);
   return {
-    id: 'drone', kind: 'detections', name: data.video.url.startsWith('/api/') ? 'Uploaded video' : 'Drone sample', description: `${frames.length} analyzed samples · ${duration.toFixed(1)}s drone video`,
+    id: 'drone', kind: 'detections', name: data.runtime?.device === 'webgpu' ? 'Device analysis' : data.video.url.startsWith('/api/') ? 'Uploaded video' : 'Drone sample', description: `${frames.length} analyzed samples · ${duration.toFixed(1)}s drone video`,
     model: data.model, tracking: data.tracking, runtime: data.runtime, analysis: data.analysis, video: data.video, sampleInterval: data.sampleInterval, frames, timeRanges, classCounts,
     objectHistory, repeatedObjects,
     alerts: [], activity: activityFrames.map(frame => ({ frameId: frame.id, type: 'Detection', text: frame.caption })),
@@ -89,6 +90,7 @@ export function sampleAtTime(frames, seconds) {
 
 export function answerDetectionQuestion(patrol, question) {
   if (/repeat|return|again/i.test(question)) {
+    if (patrol.tracking?.method === 'browser-iou') return { text: 'Device GPU mode uses short-term box-overlap tracking. Choose a cloud mode for BoT-SORT/ReID and repeated-appearance analysis.', frames: [] };
     if (!patrol.objectHistory.length) return { text: 'This recording has no object IDs. Analyze it again to look for repeated appearances.', frames: [] };
     const repeated = patrol.repeatedObjects;
     return {
@@ -100,7 +102,7 @@ export function answerDetectionQuestion(patrol, question) {
     const peak = patrol.frames.reduce((best, frame) => frame.detections.length > best.detections.length ? frame : best);
     return { text: `The highest sampled count was ${peak.detections.length} detections at ${peak.time}. This is a count within one sampled frame, not unique objects over the flight.`, frames: patrol.frames.filter(frame => Math.abs(frame.id - peak.id) <= 1).map(frame => frame.id) };
   }
-  const confidence = patrol.tracking ? `New tracks start at ${Math.round(patrol.model.confidenceThreshold * 100)}% confidence; lower-confidence observations can maintain an existing track. IDs are estimates within this video and can change after occlusion or leaving the view.` : `Results were sampled every ${patrol.sampleInterval}s at ${Math.round(patrol.model.confidenceThreshold * 100)}% confidence or higher.`;
+  const confidence = patrol.tracking?.method === 'browser-iou' ? `Browser detections require ${Math.round(patrol.model.confidenceThreshold * 100)}% confidence. Tracks use box overlap and have no appearance reidentification; IDs can change after occlusion or camera motion.` : patrol.tracking ? `New tracks start at ${Math.round(patrol.model.confidenceThreshold * 100)}% confidence; lower-confidence observations can maintain an existing track. IDs are estimates within this video and can change after occlusion or leaving the view.` : `Results were sampled every ${patrol.sampleInterval}s at ${Math.round(patrol.model.confidenceThreshold * 100)}% confidence or higher.`;
   return { text: `${Object.keys(patrol.classCounts).length ? `Detected classes: ${Object.keys(patrol.classCounts).join(', ')}.` : 'No objects detected.'} ${confidence} Repeated sightings can be the same object; unique counts and entries are not calculated.`, frames: [...new Set([patrol.frames[0].id, patrol.frames.at(-1).id])] };
 }
 

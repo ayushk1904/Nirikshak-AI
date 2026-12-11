@@ -10,6 +10,7 @@ const candidates = (await readdir(path.join(project, 'models'))).filter(name => 
 const model = process.env.NIRIKSHAK_MODEL ? path.resolve(project, process.env.NIRIKSHAK_MODEL)
   : candidates.length === 1 ? path.join(project, 'models', candidates[0]) : null;
 if (!model) throw new Error('Set NIRIKSHAK_MODEL or place exactly one .pt file in models/.');
+execFileSync(process.execPath, [path.join(project, 'scripts', 'prepare-browser.mjs')], { cwd: project, stdio: 'inherit', windowsHide: true });
 
 // Copy an explicit allowlist: no uploads, source videos, training data, .git,
 // Python environments, credentials, or saved public/inference samples.

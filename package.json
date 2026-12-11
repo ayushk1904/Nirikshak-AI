@@ -8,8 +8,15 @@
     "start": "node scripts/serve.mjs",
     "build": "node scripts/build.mjs",
     "prepare:space": "node scripts/prepare-space.mjs",
+    "prepare:browser": "node scripts/prepare-browser.mjs",
+    "prepare:pages": "node scripts/prepare-pages.mjs",
     "test": "node --test tests/*.test.mjs",
     "analyze": "node scripts/analyze.mjs"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "onnxruntime-web": "1.31.1"
+  }
 }

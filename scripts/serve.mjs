@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createVideoApi } from './video-api.mjs';
 
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp4': 'video/mp4' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm', '.onnx': 'application/octet-stream', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp4': 'video/mp4' };
 
 export function createStaticServer(directory, { videoApi } = {}) {
   const root = path.resolve(directory);
@@ -24,9 +24,17 @@ export function createStaticServer(directory, { videoApi } = {}) {
         file = path.resolve(root, '.' + pathname);
         if (!file.startsWith(root + path.sep)) { res.writeHead(403).end(); return; }
       }
-      const info = await stat(file);
+      let info = await stat(file);
       if (!info.isFile()) { res.writeHead(404).end(); return; }
       const headers = { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'Accept-Ranges': 'bytes' };
+      if (/^\/public\/(?:onnxruntime-\d+\.\d+\.\d+\/|browser-model\/detector-[a-f0-9]{12}\.onnx$)/.test(url.pathname)) headers['Cache-Control'] = 'public, max-age=31536000, immutable';
+      if (/^\/public\/onnxruntime-\d+\.\d+\.\d+\//.test(url.pathname) && ['.wasm', '.mjs'].includes(path.extname(file))) {
+        headers.Vary = 'Accept-Encoding';
+        if (!req.headers.range && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
+          const compressed = await stat(file + '.gz').catch(() => null);
+          if (compressed?.isFile()) { file += '.gz'; info = compressed; headers['Content-Encoding'] = 'gzip'; }
+        }
+      }
       let start = 0, end = info.size - 1;
       // Browsers request byte ranges to play and seek in MP4s without buffering the whole clip.
       if (req.headers.range && req.method === 'GET') {

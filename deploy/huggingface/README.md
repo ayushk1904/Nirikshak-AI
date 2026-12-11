@@ -13,8 +13,14 @@ short_description: Upload drone footage and review actual object detections
 
 # Nirikshak AI
 
-Upload MP4 footage using the dashboard. Analysis runs on Hugging Face ZeroGPU,
-independently of the developer's computer. A GPU is allocated per request;
+Choose **Device GPU** in a compatible browser to analyze every decoded frame
+without uploading the video. This uses the visitor's GPU, keeps the original
+file and results in the current tab, and provides basic box-overlap tracking.
+Export results before closing. Speed depends on the device; first use downloads
+the model and runtime. No fixed 15-20-second browser total is promised.
+
+Cloud modes retain BoT-SORT/ReID and repeated-appearance analysis. They run on
+Hugging Face ZeroGPU independently of the developer's computer. A GPU is allocated per request;
 queue delays and daily GPU quotas apply. Use short recordings: each analysis
 requests 20–120 seconds based on its frame count. Longer jobs can be interrupted.
 

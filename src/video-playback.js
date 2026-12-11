@@ -3,7 +3,7 @@ export function detectionPlaybackReady(patrol) {
   if (patrol.analysis?.status && patrol.analysis.status !== 'complete') return false;
   const last = patrol.frames.at(-1);
   // Check coverage even when an older manifest has no explicit analysis status.
-  return last.seconds + patrol.sampleInterval + 1e-5 >= patrol.video.duration;
+  return (last.endSeconds ?? last.seconds + patrol.sampleInterval) + 1e-5 >= patrol.video.duration;
 }
 
 // Video playback is independent of the inference queue. Never hold Play hostage
@@ -20,7 +20,7 @@ export function preserveVideoElement(previous, replacement) {
 }
 
 export function analyzedVideoSeconds(patrol) {
-  return patrol?.frames?.length ? Math.min(patrol.video.duration, patrol.frames.at(-1).seconds + patrol.sampleInterval) : 0;
+  return patrol?.frames?.length ? Math.min(patrol.video.duration, patrol.frames.at(-1).endSeconds ?? patrol.frames.at(-1).seconds + patrol.sampleInterval) : 0;
 }
 
 // Video frame callbacks follow decoded frames, unlike the throttled timeupdate event.

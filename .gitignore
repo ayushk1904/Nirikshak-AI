@@ -5,4 +5,6 @@ artifacts/
 public/inference/
 __pycache__/
 models/*.pt
+public/browser-model/
+public/onnxruntime-*/
 videos/*.mp4

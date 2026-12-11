@@ -132,6 +132,7 @@ test('cloud preparation uploads only the smaller copy while preserving original 
     async submitCloud(job) { submissions.push(job); },
   });
   await controller.checkHealth();
+  controller.setMode('fast');
   await controller.upload(original);
   // poll() fetches the completed manifest asynchronously.
   await new Promise(resolve => setImmediate(resolve));

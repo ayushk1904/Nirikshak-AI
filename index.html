@@ -7,13 +7,6 @@
     <meta name="description" content="Nirikshak AI detects people and vehicles in drone videos. Upload your footage, explore detections, and review the evidence. Nirikshan means Monitoring." />
     <title>Nirikshak AI · Drone monitoring</title>
     <script>
-      // GitHub Pages cannot execute the detector. Send its visitors to the
-      // complete cloud workspace; local and Hugging Face URLs stay here.
-      if (location.hostname === 'ayushk1904.github.io' && /^\/Nirikshak-AI(?:\/|$)/.test(location.pathname)) {
-        location.replace('https://huggingface.co/spaces/ayushk1904/nirikshak-ai');
-      }
-    </script>
-    <script>
       // Apply the saved theme before styles load to avoid a flash on reload.
       try { document.documentElement.dataset.theme = localStorage.getItem('nirikshak-theme') === 'light' ? 'light' : 'dark'; }
       catch { document.documentElement.dataset.theme = 'dark'; }

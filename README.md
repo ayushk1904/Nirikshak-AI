@@ -86,7 +86,7 @@ node scripts/serve.mjs --dist
 
 The build copies the frontend and public assets to `dist/`. This includes any locally generated files in `public/inference/`; Git ignore rules do not remove them from a local build. Uploaded recordings in `artifacts/uploads/` are outside that copied directory. Serving the build with the command above retains the local upload API and uses the weights from `models/`. Hash routes work without a server-side route fallback. The tests cover original patrol behavior, detection-data validation, time/class filters, video byte ranges, upload validation, incremental results, cancellation, and session isolation.
 
-The verified development run passed 52 JavaScript tests and 16 Python tests. The regression using the locally reported frames is skipped when its ignored example recording is absent in a fresh clone. Most backend tests use injected inference fixtures and do not require GPU hardware or model weights. Python tests require the installed Python dependencies.
+The verified development run passed 62 JavaScript tests and 16 Python tests. The regression using the locally reported frames is skipped when its ignored example recording is absent in a fresh clone. Most backend tests use injected inference fixtures and do not require GPU hardware or model weights. Python tests require the installed Python dependencies.
 
 In restricted automation environments where Node cannot spawn its test subprocesses, Node 24 supports running the JavaScript tests in one process:
 
@@ -119,13 +119,21 @@ To prepare a separate review set from completed recordings later, use `python sc
 
 Existing GitHub Pages site: https://ayushk1904.github.io/Nirikshak-AI/
 
-GitHub Pages cannot execute the Python/PyTorch upload-analysis service. Its page redirects visitors to the complete Hugging Face Gradio/ZeroGPU workspace at https://huggingface.co/spaces/ayushk1904/nirikshak-ai. Local and Hugging Face URLs serve the dashboard directly.
+GitHub Pages serves the Device GPU app directly, without a Python backend or a sleeping GPU container. Compatible browsers analyze footage locally with WebGPU. The workspace links to https://huggingface.co/spaces/ayushk1904/nirikshak-ai for cloud analysis and BoT-SORT/ReID. Local and Hugging Face URLs retain the server upload API.
+
+### Free GitHub Pages deployment
+
+Run `npm ci`, install `requirements-browser-export.txt`, then run `npm run prepare:pages`. The allowlisted static package in `artifacts/github-pages/` includes the browser model/runtime and a `.nojekyll` file. It excludes uploads, example inference exports, source videos, training data, raw `.pt` weights and credentials. Deploy this generated package on the `gh-pages` branch and configure Pages to publish that branch's root. Model exports remain outside the source branch. `build.json` records the source commit.
+
+On GitHub Pages, Device GPU mode performs no backend health check and does not redirect visitors to Hugging Face. Unsupported devices receive a cloud-analysis link. Worker/model/runtime asset paths preserve the repository URL prefix. This removes cloud GPU queues and container wake-up from the browser-analysis route, while the visitor still needs compatible hardware, a loaded model and an open tab.
 
 ### Free Hugging Face ZeroGPU deployment
 
 This deployment keeps the existing dashboard, uploads, incremental results, playback, tracking, and JSON exports. A Gradio server handles GPU allocation and proxies the existing Node service. The browser uses the Gradio JavaScript client so Hugging Face applies the visitor's authentication and GPU quota. Local `npm start` continues to use the persistent local worker.
 
 ```sh
+npm ci
+python -m pip install -r requirements-browser-export.txt
 npm run prepare:space
 ```
 
@@ -139,13 +147,29 @@ Open the app through its Hugging Face Space page. Do not select paid GPU hardwar
 
 Each callback requests **20–120 seconds of GPU time**, estimated from the actual uploaded frame count. Short copies request less time rather than reserving two minutes for every clip. Hugging Face documents that shorter declared durations improve queue priority; shared GPU capacity and visitor quotas still apply. Start with short recordings. If a long video exceeds the allocation, analysis fails rather than being reported complete. Videos and results use temporary Space storage and can disappear after sleep, restart, or redeployment. Anyone with a session's unguessable link can read its video and results. Only one recording is analyzed at a time.
 
+### Device GPU analysis: no video upload
+
+On a compatible HTTPS browser, **Device GPU** analyzes the original MP4 locally with WebCodecs and ONNX Runtime WebGPU. The public app downloads the model; the video and detection data stay on the visitor's device. This continues to work when the developer's PC is off. It uses the visitor's GPU, so performance depends on their hardware and browser. The tab must remain open; it is not unattended cloud processing.
+
+The model is exported from the configured weights without retraining or reduced-precision quantization. GPU preprocessing preserves aspect ratio, uses the existing 960-pixel detection scale with stride-aligned letterboxing, packs RGB tensors on the GPU, and applies class-aware NMS at confidence 0.25 and IoU 0.7. It decodes every visible frame with presentation timestamps. There is no frame-rate sampling or video re-encoding in Device GPU mode.
+
+One dynamic ONNX model serves all aspect ratios. Each GPU session fixes batch and input dimensions using dimension overrides. Frames are processed in batches of four (one on devices reporting under 8 GB memory), including the final incomplete batch. Thumbnails encode concurrently with inference. The completed worker/model stays warm for another recording with matching dimensions. Graph capture is disabled: changing-frame tests caught stale-input replay with this dynamic model, which repeated runs of one unchanged frame did not reveal.
+
+**Tracking differs:** Device GPU uses short-term box-overlap association and confidence-weighted class consensus. It does not provide BoT-SORT's camera-motion compensation or appearance ReID. Repeated-appearance analysis explicitly directs users to a cloud mode. Cloud Detailed and Original preserve the existing BoT-SORT/ReID implementation.
+
+Playback uses the original file. Small 320-pixel evidence thumbnails, frame detections, progress, filters and JSON export are available during analysis. Results and blob URLs are local to the tab and disappear on reload; export JSON before closing. Browser JSON contains detection data without nonportable image/video blob URLs. A failed device GPU does not silently upload the original: select a cloud mode to transfer footage.
+
+Build the browser assets with `npm ci`, install `requirements-browser-export.txt`, then run `npm run prepare:browser`. `prepare:space` runs this preparation automatically. Generated `public/browser-model/` and `public/onnxruntime-1.31.1/` are excluded from Git but included in the deployment package. Runtime WASM/ES modules are served compressed and immutable, and the model URL contains its content hash. The worker verifies model SHA-256 before loading. First use downloads the model/runtime; subsequent runs use the browser cache and, when possible, the warm worker. The Python upload service still runs locally without these build dependencies.
+
+Measured locally on the reported 210 MiB, 40.5-second 4K recording: the native benchmark decoded and processed **all 1,280 frames** with GPU preprocessing, batched WebGPU inference, NMS and overlap tracking in **11.79 seconds**, plus **3.08 seconds** of model/GPU setup, with **13,090 frame detections** and zero uploaded bytes. This used native FFmpeg hardware decoding and Dawn WebGPU, not Chrome. Browser WebCodecs decoding, thumbnail encoding, model/runtime downloads and UI rendering were excluded; browser and hosted end-to-end timing remain unverified. Five distinct frames, including a partial final batch after a blank warmup, matched ONNX CPU detection counts; class/box parity was checked on the tail frame. These are implementation checks, not accuracy against labeled ground truth. Actual browser performance must be measured before promising a fixed 15-20-second total.
+
 ### Cloud upload and analysis speed
 
-The cloud workspace defaults to **Fast**. Before transfer, a dedicated browser worker uses WebCodecs and the self-hosted Mediabunny 1.66.7 bundle to encode an H.264 MP4 analysis copy. Encoding runs independently of the interface. The original File remains available through its local playback URL; it is not uploaded in Fast or Detailed mode. Reopening or sharing a session plays the uploaded analysis copy. The copy has no audio; the original playback retains audio.
+The cloud workspace defaults to **Device GPU** when browser WebGPU, WebCodecs and workers are available. Other browsers default to **Cloud Detailed**, which retains the source frame rate. Fast remains an explicit sampling option. Cloud Fast and Detailed prepare a smaller file before upload. For those cloud modes, a dedicated browser worker uses WebCodecs and the self-hosted Mediabunny 1.66.7 bundle to encode an H.264 MP4 analysis copy. Encoding runs independently of the interface. The original File remains available through its local playback URL; it is not uploaded in Fast or Detailed mode. Reopening or sharing a session plays the uploaded analysis copy. The copy has no audio; the original playback retains audio.
 
 | Mode | Uploaded video | Detection coverage |
 | --- | --- | --- |
-| Fast (default in cloud) | Longest edge up to 960 px, target 1.5 Mbps, up to 10 fps | Every frame of the copy; brief events between samples can be missed |
+| Cloud Fast | Longest edge up to 960 px, target 1.5 Mbps, up to 10 fps | Every frame of the copy; brief events between samples can be missed |
 | Detailed | Longest edge up to 960 px, target 3 Mbps, source frame rate | Every frame of the copy; compression can affect detections |
 | Original | Original MP4, unchanged | Every source frame; larger upload and decode cost |
 
@@ -177,7 +201,7 @@ The hosted Gradio gateway disables Gradio's SSR proxy because the dashboard alre
 
 After `npm run prepare:space`, an existing Space with the same dependencies can be updated by replacing only `artifacts/huggingface-upload/application.zip` through its Files upload page and committing to main. Wait for Running, refresh the app, and check `/api/health` includes `chunkUploadBytes: 4194304` before testing the updated upload flow.
 
-Configure the repository's GitHub Pages publishing source separately. There is no deployment workflow file bundled with this implementation. Raw weights, source videos, and user uploads are ignored by Git.
+Pages publishes the generated static package from `gh-pages`; there is no deployment workflow bundled with the source. Raw weights, source videos, and user uploads are ignored by Git. Use `prepare:pages` to refresh the generated package after a source change.
 
 ## Optional offline export
 
