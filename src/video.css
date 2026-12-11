@@ -30,6 +30,10 @@
 .video-dropzone > p { color: var(--muted); max-width: 440px; }
 .video-dropzone .sample-note { margin: 0; }
 .upload-button { margin-top: 6px; min-width: 158px; }
+.analysis-options { width: min(100%, 410px); display: grid; gap: 8px; text-align: left; }
+.analysis-options label { font-size: 13px; color: var(--muted); }
+.analysis-options select { width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--control); color: inherit; font: inherit; font-size: 13px; }
+.analysis-options p { color: var(--muted); font-size: 12px; line-height: 1.6; }
 .upload-status { padding: 18px 23px; border-top: 1px solid var(--border); }
 .upload-status-heading { display: flex; justify-content: space-between; gap: 14px; }
 .upload-filename { margin-top: 7px; overflow-wrap: anywhere; color: var(--muted); font-size: 13px; }

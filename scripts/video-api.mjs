@@ -12,6 +12,19 @@ const PROJECT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const terminal = status => ['complete', 'failed', 'cancelled'].includes(status);
 const json = (res, status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify(data)); };
 
+function readPreparation(value, uploadBytes, maxBytes) {
+  if (value == null) return null;
+  if (!['fast', 'detailed'].includes(value.mode)) throw new Error('Invalid analysis mode.');
+  const limits = { sourceBytes: maxBytes, sourceWidth: 65536, sourceHeight: 65536, sourceFps: 1000, sourceDuration: 1e9,
+    width: 960, height: 960, frameRate: value.mode === 'fast' ? 10 : 1000, bitrate: 10_000_000 };
+  const result = { mode: value.mode, uploadBytes };
+  for (const [key, limit] of Object.entries(limits)) {
+    if (!Number.isFinite(value[key]) || value[key] <= 0 || value[key] > limit) throw new Error('Invalid analysis copy metadata.');
+    result[key] = value[key];
+  }
+  return result;
+}
+
 export function createVideoApi({ storageRoot = process.env.NIRIKSHAK_STORAGE || path.join(PROJECT, 'artifacts', 'uploads'), modelDirectory = path.join(PROJECT, 'models'), maxUploadBytes = 1024 ** 3, chunkBytes = 4 * 1024 ** 2, runInference } = {}) {
   const runtime = runInference ? null : createInferenceRuntime(PROJECT);
   const infer = runInference || runtime.run;
@@ -49,7 +62,7 @@ export function createVideoApi({ storageRoot = process.env.NIRIKSHAK_STORAGE || 
     try { await file.read(prefix, 0, prefix.length, 0); } finally { await file.close(); }
     if (!job.bytes || !prefix.includes(Buffer.from('ftyp'), 4)) throw new Error('This file is not a valid MP4 video. Choose an MP4 exported by your camera or editor.');
     const configFile = path.join(job.output, 'job.json');
-    await writeFile(configFile, JSON.stringify({ video, model, output: job.output, assetBase: `/api/jobs/${job.id}/media`, name: job.name }));
+    await writeFile(configFile, JSON.stringify({ video, model, output: job.output, assetBase: `/api/jobs/${job.id}/media`, name: job.name, preparation: job.preparation || null }));
     job.controller.signal.throwIfAborted();
     processJob(job, configFile);
   }
@@ -106,14 +119,15 @@ export function createVideoApi({ storageRoot = process.env.NIRIKSHAK_STORAGE || 
         try {
           let body = '';
           for await (const chunk of req) { body += chunk.toString(); if (body.length > 2048) throw new Error('Invalid upload request.'); }
-          const { name, size } = JSON.parse(body);
+          const { name, size, preparation: metadata } = JSON.parse(body);
           if (!validName(name) || !Number.isSafeInteger(size) || size <= 0) { json(res, 400, { error: 'Choose a non-empty MP4 video.' }); return; }
           if (size > maxUploadBytes) { json(res, 413, { error: 'The upload exceeds the 1 GB limit.' }); return; }
+          const preparation = readPreparation(metadata, size, maxUploadBytes);
           let model;
           try { model = await modelFile(); } catch (error) { json(res, 503, { error: error.message }); return; }
           if (activeJob) { json(res, 409, { error: 'Another video is being uploaded or analyzed. Please wait.' }); return; }
           const id = randomUUID(), output = path.resolve(storageRoot, id);
-          const job = { id, name, output, model, bytes: 0, status: 'uploading', progress: 0, message: 'Uploading video',
+          const job = { id, name, output, model, preparation, bytes: 0, status: 'uploading', progress: 0, message: 'Uploading video',
             parts: { size, received: new Set(), inFlight: new Set(), count: Math.ceil(size / chunkBytes) }, touched: Date.now(), controller: new AbortController() };
           jobs.set(id, job); activeJob = job;
           try {

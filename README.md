@@ -59,7 +59,7 @@ The dashboard starts with a single file drop area. Frames and Alerts have empty 
 5. Use **Export JSON** to export JSON, **Cancel** to stop a job, or **New video** after a job finishes or is cancelled. Each upload has its own video, images, and results.
 6. **Repeated appearances** lists objects seen on two or more separate occasions, with a link to the start of each appearance. Continuous visibility counts as one appearance. A new appearance requires at least one second without an observation; short detection flicker does not count as a return. The quick question **Which objects appeared repeatedly?** provides the same evidence.
 
-Inference processes every video frame at image size 960. BoT-SORT maintains object track IDs, compensates for drone movement, and uses native detector features for appearance matching (ReID). New tracks require 25% confidence; observations down to 10% can maintain an existing track through weaker detections. The tracker configuration is in `scripts/drone-tracker.yaml`. Each upload starts an independent tracker; IDs apply only to that recording.
+Inference processes every frame of the file sent to the server at image size 960. Cloud Fast mode prepares a smaller copy at up to 10 fps before uploading; see the cloud modes below for the coverage tradeoff. Local analysis sends the original file. BoT-SORT maintains object track IDs, compensates for drone movement, and uses native detector features for appearance matching (ReID). New tracks require 25% confidence; observations down to 10% can maintain an existing track through weaker detections. The tracker configuration is in `scripts/drone-tracker.yaml`. Each upload starts an independent tracker; IDs apply only to that recording.
 
 Playback updates boxes on decoded video frames rather than the browser's slower `timeupdate` event. Box elements are reused across frames to reduce browser work. Labels include track IDs, for example `car #7`. Analysis still processes every frame. It resizes to the model's existing 960-pixel input scale before motion tracking, uses FP16 GPU inference when CUDA is available, and attempts NVIDIA hardware decoding/resizing through FFmpeg. Unsupported codecs/builds fall back to OpenCV decoding. Evidence previews use the working resolution; the original video remains unchanged. Results are downloaded incrementally during analysis, with a full corrected result fetched at completion.
 
@@ -86,7 +86,7 @@ node scripts/serve.mjs --dist
 
 The build copies the frontend and public assets to `dist/`. This includes any locally generated files in `public/inference/`; Git ignore rules do not remove them from a local build. Uploaded recordings in `artifacts/uploads/` are outside that copied directory. Serving the build with the command above retains the local upload API and uses the weights from `models/`. Hash routes work without a server-side route fallback. The tests cover original patrol behavior, detection-data validation, time/class filters, video byte ranges, upload validation, incremental results, cancellation, and session isolation.
 
-The verified development run passed 38 JavaScript tests and 14 Python tests. The regression using the locally reported frames is skipped when its ignored example recording is absent in a fresh clone. Most backend tests use injected inference fixtures and do not require GPU hardware or model weights. Python tests require the installed Python dependencies.
+The verified development run passed 52 JavaScript tests and 16 Python tests. The regression using the locally reported frames is skipped when its ignored example recording is absent in a fresh clone. Most backend tests use injected inference fixtures and do not require GPU hardware or model weights. Python tests require the installed Python dependencies.
 
 In restricted automation environments where Node cannot spawn its test subprocesses, Node 24 supports running the JavaScript tests in one process:
 
@@ -137,7 +137,25 @@ For CLI deployment after signing in with `huggingface_hub.login()`, run `python 
 
 Open the app through its Hugging Face Space page. Do not select paid GPU hardware. Eligible free personal accounts can host up to two ZeroGPU Spaces; see [current eligibility and quota rules](https://huggingface.co/docs/hub/spaces-zerogpu). Free GPU access is shared and on demand: waiting, sleeping, and exhausted daily quotas are expected. It is independent of your PC, but is not an always-running dedicated GPU.
 
-Each callback requests at most **120 seconds of GPU time**. Start with short recordings. If a long video exceeds the allocation, analysis fails rather than being reported complete. Videos and results use temporary Space storage and can disappear after sleep, restart, or redeployment. Anyone with a session's unguessable link can read its video and results. Only one recording is analyzed at a time.
+Each callback requests **20–120 seconds of GPU time**, estimated from the actual uploaded frame count. Short copies request less time rather than reserving two minutes for every clip. Hugging Face documents that shorter declared durations improve queue priority; shared GPU capacity and visitor quotas still apply. Start with short recordings. If a long video exceeds the allocation, analysis fails rather than being reported complete. Videos and results use temporary Space storage and can disappear after sleep, restart, or redeployment. Anyone with a session's unguessable link can read its video and results. Only one recording is analyzed at a time.
+
+### Cloud upload and analysis speed
+
+The cloud workspace defaults to **Fast**. Before transfer, a dedicated browser worker uses WebCodecs and the self-hosted Mediabunny 1.66.7 bundle to encode an H.264 MP4 analysis copy. Encoding runs independently of the interface. The original File remains available through its local playback URL; it is not uploaded in Fast or Detailed mode. Reopening or sharing a session plays the uploaded analysis copy. The copy has no audio; the original playback retains audio.
+
+| Mode | Uploaded video | Detection coverage |
+| --- | --- | --- |
+| Fast (default in cloud) | Longest edge up to 960 px, target 1.5 Mbps, up to 10 fps | Every frame of the copy; brief events between samples can be missed |
+| Detailed | Longest edge up to 960 px, target 3 Mbps, source frame rate | Every frame of the copy; compression can affect detections |
+| Original | Original MP4, unchanged | Every source frame; larger upload and decode cost |
+
+The model weights, confidence thresholds, tracking and class-consensus logic remain the same. Fast mode changes temporal sampling and compresses images, so identical detections or track continuity cannot be promised. Output dimensions preserve the source aspect ratio to within even-pixel rounding. Exported `preparation` metadata records the selected mode, source dimensions/frame rate/duration/bytes, and copy settings/bytes. Frame indexes refer to the uploaded copy; evidence timestamps align with playback.
+
+Preparation has progress and immediate cancellation. Unsupported WebCodecs/H.264 decoding or encoding reports a useful error and lets the user choose Original; it does not silently upload a large original while claiming Fast mode. Original and local uploads do not load the codec library. The transfer stage retains bounded parallel chunks, per-part retry, byte counts, Mbps and ETA. Preparation time is excluded from the upload-rate calculation.
+
+At 3.9 Mbps, a 210 MiB original requires about 7.5 minutes just to transfer. A local reference encode of the reported 40.5-second 4K recording produced a 7.2 MiB copy; analysis of its 405 frames took 15.4 seconds on a warmed RTX 5060, excluding 16.3 seconds of local FFmpeg/NVENC preparation. That reference is not a browser or hosted end-to-end benchmark. Conversion speed depends on the visitor's hardware; transfer depends on their uplink; cloud inference and queue time vary. There is no 15–20 second total-time guarantee.
+
+After `npm run prepare:space`, replace `application.zip` at the root of the existing Space using its browser uploader and commit. This update needs no new Python dependencies or hardware changes. Wait for Running and reload the workspace; the Analysis mode selector confirms the new frontend is loaded. Verify browser conversion and a completed hosted analysis before treating the speed change as deployed and measured.
 
 To verify the adapter locally (this uses your local CPU/GPU, not ZeroGPU quota):
 

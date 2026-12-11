@@ -15,7 +15,7 @@ def run(config_file, cached_model=None):
     config = json.loads(Path(config_file).read_text(encoding='utf-8'))
     from inference_engine import analyze
     return analyze(config['video'], config['model'], config['output'], config['assetBase'],
-                   emit=emit, name=config['name'], cached_model=cached_model)
+                   emit=emit, name=config['name'], cached_model=cached_model, preparation=config.get('preparation'))
 
 
 def serve(model_path):

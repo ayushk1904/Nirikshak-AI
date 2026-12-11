@@ -25,8 +25,22 @@ def create_app(root, model, gpu=spaces.GPU, backend='http://127.0.0.1:5173'):
     storage = Path(os.environ.get('NIRIKSHAK_STORAGE', root / 'artifacts' / 'uploads')).resolve()
     app = gr.Server()
 
+    def gpu_duration(job_id: str):
+        if not re.fullmatch(r'[a-f0-9-]{36}', job_id):
+            raise gr.Error('Invalid video session.')
+        output = storage / job_id
+        if not (output / 'job.json').is_file() or (output / 'cancelled').exists():
+            raise gr.Error('Upload a new video before requesting analysis.')
+        import cv2
+        from cloud_duration import estimate_gpu_seconds
+        capture = cv2.VideoCapture(str(output / 'video.mp4'))
+        try:
+            return estimate_gpu_seconds(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+        finally:
+            capture.release()
+
     @app.api(name='analyze', concurrency_limit=1)
-    @gpu(duration=120)
+    @gpu(duration=gpu_duration)
     def analyze_job(job_id: str) -> str:
         """Analyze an uploaded recording using the visitor's ZeroGPU quota."""
         if not re.fullmatch(r'[a-f0-9-]{36}', job_id):
@@ -53,7 +67,7 @@ def create_app(root, model, gpu=spaces.GPU, backend='http://127.0.0.1:5173'):
             config = json.loads(config_file.read_text(encoding='utf-8'))
             # The paths come from the local upload API, never from API arguments.
             analyze(config['video'], config['model'], config['output'], config['assetBase'],
-                    emit=emit, name=config['name'], cached_model=model)
+                    emit=emit, name=config['name'], cached_model=model, preparation=config.get('preparation'))
         except Exception as error:
             if not (output / 'cancelled').exists():
                 emit({'type': 'error', 'message': str(error) or 'Cloud analysis failed.'})

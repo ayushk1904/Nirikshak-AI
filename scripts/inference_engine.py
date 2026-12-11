@@ -19,7 +19,7 @@ def timestamp(seconds):
     return f'{hours:02}:{minutes:02}:{seconds:02}.{millis:03}'
 
 
-def analyze(video_path, model_path, output, asset_base, emit=lambda event: None, name=None, image_size=960, confidence=0.25, sample_fps=None, device=None, cached_model=None):
+def analyze(video_path, model_path, output, asset_base, emit=lambda event: None, name=None, image_size=960, confidence=0.25, sample_fps=None, device=None, cached_model=None, preparation=None):
     started = time.perf_counter()
     import cv2
     import torch
@@ -97,6 +97,8 @@ def analyze(video_path, model_path, output, asset_base, emit=lambda event: None,
                         'decoder': 'nvdec' if decoder else 'opencv'},
             'frames': [],
         }
+        if preparation:
+            payload['preparation'] = preparation
         emit({'type': 'metadata', 'manifest': payload})
         frame_index = 0
         first_frame_seconds = None

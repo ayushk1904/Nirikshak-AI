@@ -45,6 +45,28 @@ test('the upload API rejects invalid files and origins before running the model'
   assert.equal(runs, 0);
 });
 
+test('analysis-copy metadata is bounded, stripped of unknown fields, and retained in the inference config', async t => {
+  let config;
+  const { base } = await setup(t, async file => { config = JSON.parse(await readFile(file, 'utf8')); }, { chunkBytes: 64 });
+  const init = preparation => fetch(`${base}/api/videos/init`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'fast.mp4', size: mp4.length, preparation }) });
+  const preparation = { mode: 'fast', sourceBytes: 120, sourceWidth: 2160, sourceHeight: 3840, sourceFps: 32, sourceDuration: 1,
+    width: 540, height: 960, frameRate: 10, bitrate: 1_500_000, model: '/injected/path', uploadBytes: 1 };
+  assert.equal((await init({ ...preparation, mode: 'anything' })).status, 400);
+  assert.equal((await init({ ...preparation, frameRate: 100 })).status, 400);
+  assert.equal((await init({ ...preparation, sourceBytes: 129 })).status, 400);
+  const response = await init(preparation);
+  assert.equal(response.status, 201);
+  const job = await response.json();
+  assert.equal((await fetch(`${base}/api/jobs/${job.id}/chunks/0`, { method: 'PUT', body: mp4 })).status, 200);
+  assert.equal((await fetch(`${base}/api/jobs/${job.id}/finish`, { method: 'POST' })).status, 202);
+  await eventually(() => config);
+  assert.equal(config.preparation.mode, 'fast');
+  assert.equal(config.preparation.uploadBytes, mp4.length);
+  assert.equal(config.preparation.model, undefined);
+  assert.notEqual(config.model, preparation.model);
+});
+
 test('uploads expose incremental results, isolate sessions, support cancellation, and export completion data', async t => {
   const gates = [];
   const { base, upload } = await setup(t, async (configFile, emit, signal) => {

@@ -98,3 +98,70 @@ test('the original video is playable before upload finishes and its URL is relea
   assert.equal(controller.state.previewUrl, null);
   assert.deepEqual(revoked, [preview]);
 });
+
+test('cloud preparation uploads only the smaller copy while preserving original playback and disclosure', async t => {
+  const old = globalThis.XMLHttpRequest;
+  t.after(() => { if (old === undefined) delete globalThis.XMLHttpRequest; else globalThis.XMLHttpRequest = old; });
+  const originalFetch = globalThis.fetch;
+  const original = new File(['original full quality video'], 'flight.mp4');
+  const copy = new File(['copy'], 'flight.mp4');
+  const phases = [], parts = [], inits = [], submissions = [];
+  const id = 'd506ecf8-ee88-44f6-afee-f50138a1cdca';
+  globalThis.XMLHttpRequest = class {
+    upload = {};
+    open() {}
+    setRequestHeader() {}
+    async send(part) { parts.push(await part.text()); this.status = 200; this.onload(); }
+    abort() { this.onabort(); }
+  };
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    let data;
+    if (url.endsWith('/health')) data = { available: true, runtime: 'zerogpu', chunkUploadBytes: 8, maxUploadBytes: 1024 ** 3 };
+    else if (url.endsWith('/init')) { inits.push(JSON.parse(options.body)); data = { id, chunkBytes: 8, chunkCount: 1 }; }
+    else if (url.endsWith('/finish')) data = { id, status: 'loading' };
+    else if (url.endsWith('/results')) data = { frames: [{ seconds: 0 }] };
+    else data = { id, status: 'complete', name: original.name, progress: 1, sampleCount: 1 };
+    return new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
+  });
+  const controller = createUploadController({
+    onUpdate() { phases.push(controller.state.phase); }, onResults() {},
+    async prepare(file, { onProgress, mode }) {
+      assert.equal(file, original); assert.equal(mode, 'fast'); onProgress(0.5);
+      return { file: copy, preparation: { mode, sourceBytes: original.size, uploadBytes: copy.size } };
+    },
+    async submitCloud(job) { submissions.push(job); },
+  });
+  await controller.checkHealth();
+  await controller.upload(original);
+  // poll() fetches the completed manifest asynchronously.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(parts, ['copy']);
+  assert.equal(inits[0].size, copy.size);
+  assert.equal(inits[0].preparation.sourceBytes, original.size);
+  assert.equal(await (await originalFetch(controller.state.previewUrl)).text(), await original.text());
+  assert.equal(controller.state.phase, 'complete');
+  assert.match(controller.state.notice, /brief events/);
+  assert.ok(phases.indexOf('preparing') < phases.indexOf('uploading'));
+  assert.deepEqual(submissions, [id]);
+  controller.reset();
+});
+
+test('cancelling cloud preparation creates no upload session and leaves original playback available', async t => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    calls.push(url);
+    return new Response(JSON.stringify({ available: true, runtime: 'zerogpu', chunkUploadBytes: 8, maxUploadBytes: 1024 ** 3 }), { headers: { 'content-type': 'application/json' } });
+  });
+  const controller = createUploadController({ onUpdate() {}, onResults() {},
+    prepare(file, { signal }) { return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')))); },
+  });
+  await controller.checkHealth();
+  const pending = controller.upload(new File(['original'], 'flight.mp4'));
+  assert.equal(controller.state.phase, 'preparing');
+  await controller.cancel();
+  await pending;
+  assert.equal(controller.state.phase, 'cancelled');
+  assert.match(controller.state.previewUrl, /^blob:/);
+  assert.deepEqual(calls, ['/api/health']);
+  controller.reset();
+});

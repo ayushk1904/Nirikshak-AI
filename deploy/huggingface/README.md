@@ -16,7 +16,15 @@ short_description: Upload drone footage and review actual object detections
 Upload MP4 footage using the dashboard. Analysis runs on Hugging Face ZeroGPU,
 independently of the developer's computer. A GPU is allocated per request;
 queue delays and daily GPU quotas apply. Use short recordings: each analysis
-has a maximum GPU allocation of 120 seconds. Longer jobs can be interrupted.
+requests 20–120 seconds based on its frame count. Longer jobs can be interrupted.
+
+Cloud Fast mode prepares a compressed 960-pixel H.264 copy at up to 10 fps in
+your browser, then uploads and analyzes the copy. This reduces transfer size
+and frame count. Compression can affect detections; brief events can be missed.
+Detailed keeps the source frame rate, and Original sends every original byte.
+Your original plays locally in the current session. Reopened/shared sessions
+play the uploaded copy. Preparation and shared GPU waiting add time; a fixed
+15–20-second total is not guaranteed.
 
 Choose **ZeroGPU** hardware in this Space's settings. Do not choose a paid GPU.
 Open the Space through its Hugging Face page to use its sign-in and quota handling.

@@ -1,13 +1,13 @@
 // Keep the original File on disk. Only small slices are sent at a time, and a
 // dropped connection retries its part rather than restarting a large MP4.
-export async function uploadInChunks(file, { api, signal, onSession, onProgress }) {
+export async function uploadInChunks(file, { api, signal, onSession, onProgress, preparation }) {
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal.addEventListener('abort', abort, { once: true });
   let session;
   try {
     signal.throwIfAborted();
-    session = await api('/api/videos/init', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: file.name, size: file.size }) });
+    session = await api('/api/videos/init', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: file.name, size: file.size, ...(preparation ? { preparation } : {}) }) });
     onSession(session);
     signal.throwIfAborted();
     const loaded = new Array(session.chunkCount).fill(0);
