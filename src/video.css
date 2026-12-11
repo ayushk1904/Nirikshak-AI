@@ -1,0 +1,54 @@
+.overview-grid > * { min-width: 0; }
+.recorded-scene { position: relative; aspect-ratio: 16 / 9; background: #0c1310; overflow: hidden; }
+.recorded-scene > video, .recorded-scene > img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.recorded-scene > video[hidden] { display: none; }
+.recorded-scene > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.recorded-timeline { overflow-x: auto; padding-bottom: 8px; }
+.recorded-timeline .timeline-marker { flex: 0 0 30px; }
+.sample-note { color: var(--muted); font-size: 12px; line-height: 1.65; margin-top: 12px; overflow-wrap: anywhere; }
+.sample-note > span { white-space: nowrap; }
+.detection-summary { padding: 20px; }
+.detection-summary > .muted { margin-top: 8px; font: 12px var(--mono); }
+.detected-classes { margin-top: 14px; }
+.detected-classes > div { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); text-transform: capitalize; }
+.detection-summary details { margin-top: 15px; }
+.detection-summary summary { color: var(--mint); cursor: pointer; margin-bottom: 10px; }
+.detection-summary details .text-link { display: inline-block; margin-top: 8px; font-size: 13px; }
+.video-error, .load-notice { padding: 15px; background: var(--control); color: var(--amber); line-height: 1.5; }
+.load-notice { border-radius: 10px; margin-bottom: 16px; }
+.recorded-replay .frame-caption { min-width: 0; }
+.recorded-replay .frame-caption p { overflow-wrap: anywhere; }
+.metric small { display: block; overflow-wrap: anywhere; }
+.recorded-activity .activity-list .frame-link { grid-template-columns: 118px 90px minmax(0, 1fr); gap: 12px; padding: 8px 0; }
+.recorded-activity .event { position: static; width: 90px; }
+.recorded-activity time { white-space: nowrap; }
+.upload-panel > .panel-heading { padding: 18px 23px; }
+.video-dropzone { margin: 0 22px 22px; padding: 64px 24px; min-height: 360px; border: 1px dashed var(--mint); border-radius: 14px; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 16px; }
+.video-dropzone.dragging { background: var(--control); outline: 2px solid var(--mint); }
+.video-dropzone > svg { width: 64px; height: 64px; color: var(--mint); }
+.video-dropzone h2 { font-size: 29px; }
+.video-dropzone > p { color: var(--muted); max-width: 440px; }
+.video-dropzone .sample-note { margin: 0; }
+.upload-button { margin-top: 6px; min-width: 158px; }
+.upload-status { padding: 18px 23px; border-top: 1px solid var(--border); }
+.upload-status-heading { display: flex; justify-content: space-between; gap: 14px; }
+.upload-filename { margin-top: 7px; overflow-wrap: anywhere; color: var(--muted); font-size: 13px; }
+.upload-status progress { width: 100%; height: 9px; margin-top: 14px; accent-color: var(--mint); }
+.upload-status-actions { display: flex; gap: 9px; flex-wrap: wrap; margin-top: 12px; }
+.upload-status-actions:empty { display: none; }
+.upload-status-actions button, .upload-status-actions .button, .recorded-replay > .panel-heading button { font-size: 12px; }
+.upload-error { margin-top: 12px; color: var(--amber); font-size: 14px; overflow-wrap: anywhere; }
+.upload-steps { padding-left: 22px; margin: 25px 0; }
+.upload-steps li { padding-left: 5px; margin-bottom: 22px; }
+.upload-steps p { color: var(--muted); font-size: 14px; margin-top: 5px; }
+@media (max-width: 740px) {
+  .video-dropzone { margin: 0 15px 15px; min-height: 330px; padding: 38px 18px; }
+  .video-dropzone h2 { font-size: 25px; }
+  .recorded-replay > .panel-heading { flex-wrap: wrap; }
+  .upload-status { padding: 16px; }
+  .recorded-activity .activity-list .frame-link { grid-template-columns: 94px 74px minmax(0, 1fr); gap: 8px; }
+  .recorded-activity .event { width: 74px; }
+  .recorded-replay .frame-info .telemetry { justify-content: flex-start; gap: 30px; }
+  [data-video-clock] { font-size: 10px; }
+  .recorded-replay .playback-row { flex-wrap: wrap; }
+}

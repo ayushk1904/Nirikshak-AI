@@ -1,3 +1,5 @@
+import { answerDetectionQuestion } from './detections.js';
+
 // The screens consume this data through selectors. Replace this module with an
 // API adapter later; sightings and entries deliberately remain separate events.
 const frame = (id, date, time, zone, object, caption, battery, altitude, extra = {}) => ({ id, date, time, zone, object, caption, battery, altitude, ...extra });
@@ -60,7 +62,7 @@ export function filterFrames(frames, object = 'Any object', range = 'All times')
   };
   const bounds = range === 'All times' ? null : range.split('–').map(seconds);
   return frames.filter(f => {
-    if (object !== 'Any object' && f.object !== (object === 'No object' ? 'None' : object)) return false;
+    if (object !== 'Any object' && !(f.objects ? (object === 'No object' ? f.objects.length === 0 : f.objects.includes(object)) : f.object === (object === 'No object' ? 'None' : object))) return false;
     if (!bounds) return true;
     const [start, end] = bounds, time = seconds(f.time);
     return start <= end ? time >= start && time <= end : time >= start || time <= end;
@@ -70,6 +72,7 @@ export function filterAlerts(alerts, severity = 'Any severity', type = 'Any type
   return alerts.filter(a => (severity === 'Any severity' || severity === a.severity) && (type === 'Any type' || type === a.type));
 }
 export function answerQuestion(patrol, question) {
+  if (patrol.kind === 'detections') return answerDetectionQuestion(patrol, question);
   const text = question.toLowerCase();
   if (patrol.id === 'daily' && /truck|f150|entr|times/.test(text)) return { text: 'The blue Ford F150 entered twice, at 12:00 and 16:10.', frames: [1, 5] };
   if (patrol.id === 'daily' && /gate|alert|loiter|person/.test(text)) return { text: 'The same person appeared at the main gate at 23:59:30, 00:00:00, and 00:00:30. The third sighting reached the 60-second loitering threshold.', frames: [8, 9, 10] };
