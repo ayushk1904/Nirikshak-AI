@@ -2,9 +2,30 @@
 
 Upload drone MP4 footage and review actual skyPeak object detections, timestamped bounding boxes, per-frame counts, filters, and evidence-linked answers. The home page gives a short introduction, explains that Nirikshan means Monitoring, and includes an interactive illustrated preview. **Start monitoring** leads to the upload area. Daily patrol and Safety incident remain clearly labeled simulations in the patrol selector.
 
+## Contents
+
+- [Run locally](#run-locally)
+- [Upload and analyze](#upload-and-analyze)
+- [Build and verify](#build-and-verify)
+- [Fine-tune vehicle classification](#fine-tune-vehicle-classification)
+- [Hosting](#hosting)
+- [Optional offline export](#optional-offline-export)
+- [Structure](#structure)
+- [Technical architecture](#technical-architecture)
+- [End-to-end technical workflow](#end-to-end-technical-workflow)
+- [Tracking and repeated-appearance rules](#tracking-and-repeated-appearance-rules)
+- [Result format and HTTP API](#result-format-and-http-api)
+- [Configuration reference](#configuration-reference)
+- [Measured performance](#measured-performance)
+- [Training pipeline details](#training-pipeline-details)
+- [Troubleshooting](#troubleshooting)
+- [Storage and deployment boundaries](#storage-and-deployment-boundaries)
+
 ## Run locally
 
 Requires Node.js 20 or newer, Python, and one object detection `.pt` file in `models/`. No npm packages, API keys, or cloud services are required.
+
+The model weights, uploaded footage, generated results, and Python environment are not included in Git. After cloning, create `models/` and provide the weights before analyzing videos. The tested development environment used Python 3.14.7; choose a Python version supported by the PyTorch and Ultralytics packages you install.
 
 ```sh
 python -m pip install -r requirements-inference.txt
@@ -17,7 +38,7 @@ The home page is at `/` or `#home`; the dashboard opens at `#overview`. Click th
 
 The existing model is `models/skyPeak-11n_best (1).pt`. If there are multiple weights files, set `NIRIKSHAK_MODEL` to the desired path. The upload API and `npm run analyze` automatically use `.venv/Scripts/python.exe` on Windows (`.venv/bin/python` elsewhere) when present. `NIRIKSHAK_PYTHON` overrides that choice.
 
-This workspace has CUDA-enabled PyTorch 2.15.0 and torchvision 0.29.2 installed in `.venv`, configured for the RTX 5060. A comparable Windows GPU setup can be created with:
+The tested local GPU environment used CUDA-enabled PyTorch 2.15.0 and torchvision 0.29.2 in `.venv` with an RTX 5060. That environment is not distributed with the repository. A comparable Windows GPU setup can be created with:
 
 ```powershell
 python -m venv --system-site-packages .venv
@@ -63,11 +84,19 @@ npm run build
 node scripts/serve.mjs --dist
 ```
 
-The build copies the frontend and public assets to `dist/`. Serving it with the command above retains the local upload API and uses the weights from `models/`. Hash routes work without a server-side route fallback. The tests cover original patrol behavior, detection-data validation, time/class filters, video byte ranges, upload validation, incremental results, cancellation, and session isolation.
+The build copies the frontend and public assets to `dist/`. This includes any locally generated files in `public/inference/`; Git ignore rules do not remove them from a local build. Uploaded recordings in `artifacts/uploads/` are outside that copied directory. Serving the build with the command above retains the local upload API and uses the weights from `models/`. Hash routes work without a server-side route fallback. The tests cover original patrol behavior, detection-data validation, time/class filters, video byte ranges, upload validation, incremental results, cancellation, and session isolation.
+
+The verified development run passed 38 JavaScript tests and 14 Python tests. The regression using the locally reported frames is skipped when its ignored example recording is absent in a fresh clone. Most backend tests use injected inference fixtures and do not require GPU hardware or model weights. Python tests require the installed Python dependencies.
+
+In restricted automation environments where Node cannot spawn its test subprocesses, Node 24 supports running the JavaScript tests in one process:
+
+```sh
+node --test --test-isolation=none tests/*.test.mjs
+```
 
 ## Fine-tune vehicle classification
 
-The current model weights are unchanged. Actual weight fine-tuning requires reviewed bounding boxes and correct classes. The prepared review set is in `artifacts/training/vehicle-consistency/`: 69 full-resolution images from three completed recordings, including the reported frames 8 and 9. Separate source videos are used for training and validation to avoid putting neighboring frames of the same vehicle in both splits. This is a starting set; add diverse car/truck examples and examples of other classes you want the model to retain. A small set of similar frames cannot establish general accuracy.
+The current model weights are unchanged. Actual weight fine-tuning requires reviewed bounding boxes and correct classes. The local development review set in `artifacts/training/vehicle-consistency/` contains 69 full-resolution images from three completed recordings, including the reported frames 8 and 9. It is an ignored local artifact and is not included in a clone. To create a review set after analyzing your own footage, run `python scripts/prepare-training.py`. Separate source videos are used for training and validation to avoid putting neighboring frames of the same vehicle in both splits. This is a starting set; add diverse car/truck examples and examples of other classes you want the model to retain. A small set of similar frames cannot establish general accuracy.
 
 ```sh
 python scripts/review-training.py --port 5174
@@ -82,7 +111,7 @@ After all images are reviewed:
 .\.venv\Scripts\python.exe scripts/finetune-model.py --device 0 --epochs 40 --batch 4
 ```
 
-The trainer rejects unreviewed images, invalid boxes, and splits missing car/truck examples. It evaluates the existing model first, trains a candidate with a low learning rate and a frozen backbone, then evaluates the candidate on the same held-out split. Metrics, per-class results, confusion matrices, and candidate weights go into `artifacts/training-runs/`. Compare car/truck errors and other retained classes before selecting candidate weights via `NIRIKSHAK_MODEL`. Use the project's CUDA-enabled `.venv` for GPU training. CPU training is available with an explicit `--device cpu`.
+The trainer rejects unreviewed images, invalid boxes, and splits missing car/truck examples. It evaluates the existing model first, trains a candidate with a low learning rate and the first ten layers frozen, then evaluates the candidate on the same held-out split. Metrics, per-class results, confusion matrices, and candidate weights go into `artifacts/training-runs/`. Compare car/truck errors and other retained classes before selecting candidate weights via `NIRIKSHAK_MODEL`. Use the project's CUDA-enabled `.venv` for GPU training. CPU training is available with an explicit `--device cpu`.
 
 To prepare a separate review set from completed recordings later, use `python scripts/prepare-training.py --output artifacts/training/another-review-set`. Existing review sets are preserved.
 
@@ -92,7 +121,7 @@ Existing GitHub Pages site: https://ayushk1904.github.io/Nirikshak-AI/
 
 GitHub Pages can host the frontend but cannot execute the Python/PyTorch upload-analysis service. This version needs the running Node/Python service for uploads. On a static-only host the app explains that the analysis service is unavailable instead of showing sample results for an uploaded video. A public deployment with uploads will need a server that runs this backend and has the model weights available.
 
-The repository's current Pages configuration publishes the root of `main`. Pushing frontend changes updates that static site automatically. Raw weights, source videos, and user uploads are ignored by Git.
+Configure the repository's GitHub Pages publishing source separately. There is no deployment workflow file bundled with this implementation. Raw weights, source videos, and user uploads are ignored by Git.
 
 ## Optional offline export
 
@@ -119,3 +148,416 @@ If there is exactly one `.pt` in `models/` and one `.mp4` in `videos/`, `npm run
 - `requirements-inference.txt`: Python inference dependencies.
 
 The simulated patrols retain the original local SVG recreation and 1.4-second illustrated playback. The theme switch is saved in the browser. Uploaded-video review uses the supplied footage and freshly computed detections.
+
+## Technical architecture
+
+The frontend uses browser-native JavaScript modules, HTML, CSS, an HTML video player, and SVG overlays. There is no frontend framework or npm dependency installation. Node provides the HTTP server and job orchestration. Python runs the model and tracking algorithms locally.
+
+```mermaid
+flowchart TD
+    Browser[Browser: upload, video player, SVG boxes] -->|Raw MP4 upload| API[Node HTTP server and job API]
+    API --> Storage[Local video and job files]
+    API -->|JSON lines over stdin| Worker[Persistent Python worker]
+    Worker --> Decode{Hardware decode available?}
+    Decode -->|Yes| NVDEC[FFmpeg NVDEC and CUDA resizing]
+    Decode -->|No| OpenCV[OpenCV decoding and resizing]
+    NVDEC --> Model[skyPeak YOLO11n detector]
+    OpenCV --> Model
+    Model --> Tracker[BoT-SORT and native appearance features]
+    Tracker --> Labels[Class consistency and appearance gallery]
+    Labels -->|JSON-line progress events| API
+    API -->|Incremental results| Browser
+    Storage -->|MP4 byte ranges| Browser
+```
+
+| Layer | Responsibility | Main files |
+| --- | --- | --- |
+| Browser UI | Routing, upload controls, filters, repeated appearances, theme | [`src/app.js`](src/app.js), [`src/landing.js`](src/landing.js) |
+| Browser data adapter | Validate detections, construct frame records, prepare evidence answers | [`src/detections.js`](src/detections.js) |
+| Class consistency | Confidence-weighted class selection across each tracker ID | [`src/track-classes.js`](src/track-classes.js), [`scripts/track_classes.py`](scripts/track_classes.py) |
+| Playback | Frame callbacks, analyzed coverage, video-element preservation | [`src/video-playback.js`](src/video-playback.js) |
+| HTTP layer | Static assets, uploads, status, results, media ranges | [`scripts/serve.mjs`](scripts/serve.mjs), [`scripts/video-api.mjs`](scripts/video-api.mjs) |
+| Worker orchestration | Select Python, prewarm model, reuse worker, handle cancellation | [`scripts/python-runtime.mjs`](scripts/python-runtime.mjs), [`scripts/inference-runtime.mjs`](scripts/inference-runtime.mjs) |
+| Inference | Decode every frame, run detector/tracker, save evidence and manifest | [`scripts/inference-worker.py`](scripts/inference-worker.py), [`scripts/inference_engine.py`](scripts/inference_engine.py) |
+| Video acceleration | NVIDIA decoding and resizing; raw BGR output to Python | [`scripts/gpu_decoder.py`](scripts/gpu_decoder.py) |
+| Repeat matching | Retain appearance features and propose associations across track changes | [`scripts/repeated_objects.py`](scripts/repeated_objects.py) |
+| Training tools | Prepare images, review annotations, validate dataset, train/evaluate candidate | [`scripts/prepare-training.py`](scripts/prepare-training.py), [`scripts/review-training.py`](scripts/review-training.py), [`scripts/finetune-model.py`](scripts/finetune-model.py) |
+
+## End-to-end technical workflow
+
+### 1. Server startup and model preparation
+
+1. `npm start` launches `scripts/serve.mjs`, bound to `127.0.0.1`.
+2. The API resolves the configured weights, or selects the only `.pt` file in `models/`.
+3. The runtime selects `NIRIKSHAK_PYTHON`, a project `.venv`, or `python`, in that order.
+4. Node launches `inference-worker.py --serve <model-path>` with piped stdin/stdout/stderr and no shell interpolation.
+5. Python loads YOLO, limits PyTorch CPU threads to at most four and OpenCV threads to two, selects CUDA when available, and disables expensive cuDNN autotuning.
+6. Blank portrait and landscape inputs warm the predictor. The worker emits `ready` and waits for job commands.
+
+Weights and GPU initialization are reused between uploads. The runtime checks the model path and file modification time; changing the selected weights starts a new worker. Inference-code changes require restarting the backend to reload its persistent Python modules. Each real job resets the tracker and creates new class and appearance histories.
+
+### 2. Upload validation and disk streaming
+
+The browser validates the MP4 extension, nonempty size, and 1 GiB limit before submitting. The server checks the filename, request media type, declared length, streamed byte count, and an MP4 `ftyp` marker in the file prefix. Decoder validation happens afterward; an MP4 container alone does not establish codec compatibility.
+
+The request body streams directly into `artifacts/uploads/<job-id>/video.mp4`. Node does not buffer the entire upload in application memory. A UUID identifies each job, and `job.json` records its model, source video, output path, media URL, and display name. One active upload/analysis is accepted per API instance; another receives HTTP 409.
+
+After acceptance, the browser can load and play the stored video while Python prepares detections. Native video playback does not wait for completion of the model queue.
+
+### 3. Worker protocol and job states
+
+Node sends a JSON-line command containing `configFile` to the worker. Python emits JSON-line events on stdout; library messages go to stderr so they cannot corrupt the protocol.
+
+| Event | Meaning |
+| --- | --- |
+| `ready` | Model/device warmup finished; worker can accept a job |
+| `loading` | Analyzer is preparing the configured detector |
+| `metadata` | Video, model, tracking, runtime, and sampling metadata are available |
+| `sample` | One saved frame and its detections are ready, with progress and optional throughput/ETA |
+| `complete` | Analyzer produced final video metadata and summary |
+| `error` | A job or startup error occurred |
+| `job-end` | Persistent worker finished job cleanup and can accept another job |
+
+Server states are `uploading`, `loading`, `processing`, `complete`, `failed`, and `cancelled`. The browser additionally uses `idle` and `disconnected`. A lost browser connection is distinct from a worker failure; reconnecting can retrieve an ongoing or completed job.
+
+Cancellation aborts the job and terminates its worker. The next request creates and warms a new worker. Normal completion keeps the worker resident.
+
+### 4. Decode, resize, and infer
+
+OpenCV initially reads the source FPS, dimensions, and declared frame count. The working image preserves aspect ratio and has a maximum side of 960 pixels by default; a smaller source is not enlarged by this resize step.
+
+With CUDA available, FFmpeg attempts NVIDIA hardware decoding and GPU resizing. Its filter chain is:
+
+```text
+scale_cuda=<width>:<height>:format=nv12,hwdownload,format=nv12
+    -> raw BGR24 frames -> Python/YOLO
+```
+
+`-fps_mode passthrough` avoids output-frame duplication for frame-rate conversion. Even working dimensions are required by this decoder path. Missing packages, unsupported formats, or decoder startup failure use OpenCV instead. A decoder that stops partway through a frame or video causes an analysis error rather than a successful shortened result. Decoder diagnostics are written to the job's `decoder.log` when that path is attempted.
+
+YOLO runs on device `0` with FP16 inference when CUDA is available; otherwise it uses CPU/FP32. In the installed Ultralytics API, precision is requested with `quantize=16` or `quantize=32`. This inference setting does not retrain or quantize the stored model weights into a new checkpoint.
+
+The upload pipeline feeds every source frame to `model.track(..., persist=True)`. It saves a JPEG evidence image and a detection record for every frame by default. Resizing before motion tracking avoids running optical flow over the full 4K image. The original uploaded MP4 is retained at its original resolution.
+
+### 5. Frame records and coverage checks
+
+The source frame index and source FPS determine the saved timestamp:
+
+```text
+seconds = sourceFrame / sourceFPS
+sampleInterval = savedFrameStride / sourceFPS
+```
+
+These timestamps use the reported FPS; they are not a separately extracted presentation-timestamp timeline for variable-frame-rate footage.
+
+Each sample includes normalized boxes, labels, confidence, and available tracking/appearance fields. Image writes must succeed. At the end, Python checks for early decoding termination and atomically replaces `patrol.json` with the completed manifest. The server requires a completion event and checks that the final saved timestamp plus its interval covers the video duration. A partial six-second result cannot be marked complete for a longer recording.
+
+### 6. Incremental delivery and final correction
+
+The browser polls status roughly every 700 ms after the preceding poll finishes. It fetches results only when the saved frame count changes, and again at completion. After its first result, it requests `?after=<received-frame-count>` to transfer newly appended frames. A `frameOffset` guards the merge. Older servers returning a full manifest are also supported.
+
+During processing, the Python worker supplies class-consistent observations. At completion, Node recomputes class consensus across all available observations, updates class counts, and returns a full corrected manifest. The browser replaces its final snapshot so earlier labels and evidence agree with the completed result.
+
+### 7. Playback and overlay rendering
+
+`requestVideoFrameCallback` follows decoded video-frame presentation. Browsers without that API use `requestAnimationFrame`. Pausing, ending, removing, or replacing the player stops the scheduled callback loop.
+
+For each media time, binary search selects the latest analyzed frame at or before that time. Normalized boxes are mapped into the SVG view box using the source aspect ratio. Existing SVG groups are keyed by tracker ID and updated in place. Side-panel counts and timeline indicators update separately, approximately twice per second during playback; open frame details refresh with those updates.
+
+The preview video element is reused when the analysis UI appears, preserving its buffer and current time. If playback exceeds the analyzed range, the original video continues, stale boxes are hidden, and the coverage message indicates that results are pending. Seeking back into analyzed footage restores its boxes. A failed or cancelled analysis does not intentionally lock video playback.
+
+## Tracking and repeated-appearance rules
+
+### Class taxonomy
+
+The current checkpoint uses the following class order. Training labels must retain this order when continuing the existing model:
+
+| ID | Class | ID | Class |
+| --- | --- | --- | --- |
+| 0 | pedestrian | 5 | truck |
+| 1 | people | 6 | tricycle |
+| 2 | bicycle | 7 | awning-tricycle |
+| 3 | car | 8 | bus |
+| 4 | van | 9 | motor |
+
+The checkpoint's original `pedestrian` and `people` labels are retained as distinct classes. The detector's trained taxonomy determines which objects can be recognized.
+
+### Short-term tracking
+
+[`scripts/drone-tracker.yaml`](scripts/drone-tracker.yaml) configures BoT-SORT:
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `track_high_thresh` / `new_track_thresh` | 0.25 | Start/match stronger detections; analyzer updates these from its confidence argument |
+| `track_low_thresh` | 0.10 | Recover an existing track using weaker evidence |
+| `track_buffer` | 60 frames | Retain lost short-term tracks; about 1.9 seconds at 31.58 FPS |
+| `match_thresh` | 0.80 | Association threshold |
+| `fuse_score` | true | Include detection score in association |
+| `gmc_method` | sparseOptFlow | Compensate for camera motion |
+| `with_reid` / `model` | true / auto | Use native detector appearance features |
+| `proximity_thresh` | 0.50 | Spatial gate for tracker appearance matching |
+| `appearance_thresh` | 0.80 | Tracker appearance similarity threshold |
+
+`trackId` identifies the short-term tracker association. IDs reset for each video and are not a persistent identity across different recordings.
+
+### Class consistency
+
+For each tracker ID, confidence-weighted votes are accumulated by class:
+
+```text
+classWeight(c) = sum(raw confidence of observations predicting c)
+selectedClass = class with the greatest classWeight
+displayConfidence = selectedClass weight / its observation count
+classSupport = selectedClass weight / total weight across classes
+```
+
+The Python path uses evidence available so far. The completed JavaScript result applies one selected class across that track's observations. This prevents an isolated lower-confidence `truck` prediction from immediately changing a vehicle otherwise supported as `car`. Later stronger evidence can correct an initially wrong class.
+
+Original predictions remain in `rawClassId`, `rawLabel`, and `rawConfidence`. The display's **avg** score is the mean score supporting the selected class; `classification.support` measures agreement across competing class votes. Neither value is a calibrated identity probability. Class consistency can make a wrong label stable, so correctly labeled training examples and held-out evaluation remain necessary.
+
+### Longer gaps and repeat candidates
+
+The appearance gallery retains normalized native feature vectors after a short-term track is lost. A new track can be proposed as an earlier `objectId` when:
+
+1. The earlier object has been absent for at least 1 second.
+2. Its class matches the new observation's class.
+3. Feature cosine similarity is at least 0.97.
+4. The best candidate exceeds the next candidate by at least 0.03, when there is a competing candidate.
+5. The earlier object is not currently visible, and multiple new tracks are not competing for the same identity.
+
+Accepted gallery features are updated with an 80% previous / 20% new feature mixture and normalized again. Associations made through appearance matching carry `possibleRepeat: true`. If associated tracks later appear together, their current identities are separated.
+
+An appearance starts after at least 1 second without an observation. Continuous visibility and shorter flicker remain one appearance. The frontend also uses a gap of at least 1.5 sample intervals for sparse evidence exports, because an unsaved interval cannot prove a disappearance. Two or more appearances produce the repeated-appearance row and timestamp evidence links.
+
+`objectId` groups observations associated by the gallery; `appearanceNumber` is the appearance ordinal. These are anonymous estimates within a video. Long absences, similar vehicles, occlusion, viewpoint changes, and ID switches can cause missed or incorrect associations. Per-frame detections and repeat candidates do not establish a verified count of unique real-world objects.
+
+## Result format and HTTP API
+
+### Job files
+
+```text
+artifacts/uploads/<job-id>/
+    video.mp4                 original upload
+    job.json                  worker input configuration
+    tracker.yaml              confidence-adjusted tracker configuration
+    decoder.log               hardware-decoder diagnostics, when attempted
+    frames/frame-000001.jpg    first saved evidence image
+    frames/frame-000002.jpg    next saved evidence image
+    patrol.json               completed analyzer manifest
+```
+
+Active manifests are also held in Node memory for incremental delivery. On restart, the API can load a completed manifest and video from disk when the job URL is requested. It does not reconstruct an interrupted job from partial JPEGs.
+
+### Manifest fields
+
+| Field | Content |
+| --- | --- |
+| `schemaVersion` | Currently 1 |
+| `id` | Analyzer's patrol identifier, currently `drone`; distinct from the API job UUID |
+| `generatedAt` | UTC generation timestamp |
+| `model` | Weights filename, SHA-256, class list, input size, confidence threshold |
+| `video` | Original filename, media URL, FPS, dimensions, frame count, duration |
+| `sampleInterval` | Saved-frame interval in source-video seconds |
+| `tracking` | Tracker method, recovery threshold, repeat gap, appearance threshold, class-consistency method |
+| `runtime` | Device, acceleration flag, working image dimensions, decoder (`nvdec` or `opencv`) |
+| `frames` | Timestamped image URLs and detection arrays |
+| `summary` | Detection/class counts, repeat records, and measured processing performance |
+| `analysis` | API-added job status and progress |
+| `frameOffset`, `totalFrames` | API-added metadata for incremental responses |
+
+A detection record can contain the following fields; values below are illustrative:
+
+```json
+{
+  "classId": 3,
+  "label": "car",
+  "confidence": 0.72,
+  "box": [0.10, 0.20, 0.30, 0.40],
+  "trackId": 26,
+  "objectId": 26,
+  "appearanceNumber": 1,
+  "possibleRepeat": false,
+  "rawClassId": 5,
+  "rawLabel": "truck",
+  "rawConfidence": 0.32,
+  "classification": {
+    "method": "track-consensus",
+    "support": 0.82,
+    "observations": 7
+  }
+}
+```
+
+`box` is `[left, top, right, bottom]` in the normalized range 0 to 1. Multiply horizontal coordinates by source width and vertical coordinates by source height to obtain source-image pixel coordinates. Tracking fields are optional for observations without a confirmed track. `appearanceSimilarity`, when emitted for a new gallery association, is feature cosine similarity rather than detector confidence.
+
+Frontend validation rejects invalid media paths, labels, scores, IDs, boxes, video dimensions, and unordered or out-of-duration timestamps. API media URLs allow a job's MP4 and numbered JPEG evidence files. Original detector output and the class-consistent API result can differ; API summaries retain pre-correction class counts as `rawClassCounts` when final correction is performed.
+
+### Main endpoints
+
+| Method | Endpoint | Behavior |
+| --- | --- | --- |
+| GET | `/api/health` | Model availability, upload limit, busy flag, and `runtimeReady` |
+| POST | `/api/videos` | Raw MP4 upload; returns HTTP 202 and job status |
+| GET | `/api/jobs/<id>` | Current state, progress, frame count, error, throughput, ETA, acceleration |
+| GET | `/api/jobs/<id>/results` | Current or completed manifest; 409 before the first saved frame |
+| GET | `/api/jobs/<id>/results?after=N` | Frames after zero-based array offset N; includes merge metadata |
+| GET | `/api/jobs/<id>/results?download=1` | Full JSON attachment; does not require completed analysis |
+| POST | `/api/jobs/<id>/cancel` | Cancel an active job; terminal jobs retain their terminal state |
+| GET / HEAD | `/api/jobs/<id>/media/video.mp4` | Original MP4, with byte-range responses |
+| GET / HEAD | `/api/jobs/<id>/media/frames/frame-000001.jpg` | Saved evidence image |
+
+The upload requires `Content-Type: video/mp4` and a URL-encoded `X-File-Name`. Example for a local recording in PowerShell:
+
+```powershell
+$headers = @{ 'X-File-Name' = [uri]::EscapeDataString('flight.mp4') }
+$job = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:5173/api/videos' -ContentType 'video/mp4' -Headers $headers -InFile '.\videos\flight.mp4'
+Invoke-RestMethod "http://127.0.0.1:5173/api/jobs/$($job.id)"
+$results = Invoke-RestMethod "http://127.0.0.1:5173/api/jobs/$($job.id)/results"
+$results.summary.performance | ConvertTo-Json
+```
+
+Video ranges return HTTP 206; invalid ranges return 416. Invalid uploads return 400, wrong media types 415, declared oversized uploads 413, conflicting jobs 409, missing sessions 404, and unavailable model configuration 503. Failures detected while streaming, including an oversized stream without a valid declared length, can return 400. A request with a different `Origin` is rejected. These checks support local use and are not a complete public-service authentication system.
+
+## Configuration reference
+
+| Configuration | Default / behavior |
+| --- | --- |
+| `PORT` | 5173; `--port <number>` on the server command takes precedence |
+| `NIRIKSHAK_MODEL` | Explicit weights path, resolved relative to the project when not absolute |
+| `NIRIKSHAK_PYTHON` | Explicit interpreter path; overrides automatic `.venv` selection |
+| `YOLO_CONFIG_DIR` | Defaults to `artifacts/ultralytics` if not already set |
+| Upload limit | `1024 ** 3` bytes; constructor setting in `createVideoApi` |
+| Upload inference size | 960; analyzer argument default |
+| New-track confidence | 0.25; analyzer argument default |
+| Track recovery confidence | Minimum of configured confidence and 0.10 |
+| Saved sample rate | Every source frame unless the offline CLI requests sparse saving |
+| Upload device | Automatic CUDA device 0 when available, otherwise CPU |
+| Tracker settings | `scripts/drone-tracker.yaml`, adjusted per analyzer confidence |
+| Training review server | 127.0.0.1:5174; `--port` can override |
+
+Example overrides before starting the backend:
+
+```powershell
+$env:NIRIKSHAK_MODEL = 'models/my-reviewed-model.pt'
+$env:NIRIKSHAK_PYTHON = (Resolve-Path '.\.venv\Scripts\python.exe').Path
+npm start -- --port 5175
+```
+
+The offline analyzer accepts `--model`, `--video`, `--imgsz`, `--confidence`, `--sample-fps`, and `--device`. The upload API currently uses analyzer defaults rather than exposing these as user-controlled request parameters.
+
+## Measured performance
+
+The development benchmark used a 2160 x 3840 MP4, approximately 40.53 seconds long, with 1,280 frames. The machine had an NVIDIA GeForce RTX 5060 Laptop GPU with about 8 GiB VRAM and driver 621.40. The final run used CUDA 13.2 PyTorch, FP16 model inference, NVDEC, a warm persistent model, and 540 x 960 working images.
+
+| Measurement | Observed result |
+| --- | --- |
+| Earlier CPU/full-resolution frame-processing span | About 450 seconds |
+| Optimized CPU analyzer run, including its measured initialization | 207.18 seconds |
+| Earlier GPU run before persistent warmup/hardware-decoder integration | 155.97 seconds |
+| Final upload acceptance | 1.15 seconds from beginning upload |
+| First detection received | 2.50 seconds from beginning upload; about 1.35 seconds after acceptance |
+| Final analyzer duration | 68.64 seconds |
+| Final end-to-end upload/result duration | 70.19 seconds |
+| Final analyzer throughput, including its first-frame preparation | 18.65 source frames per second |
+| Verified coverage | All 1,280 frames, including detections in the last frame |
+
+The observed end-to-end duration was roughly 6.4 times shorter than the earlier 450-second frame-processing span. The earlier baseline excludes its initial upload/loading time, while the final end-to-end number includes upload and result delivery. This is a development comparison, not a controlled cross-machine benchmark or a guaranteed runtime. Initial server warmup is paid before a warm-service measurement.
+
+The final run's analysis was still slower than this source video's playback rate. Playback remains independent, and the pending-coverage message is expected when the player gets ahead of calculated detections. Codec, image size, driver, hardware, competing workloads, and CPU fallback affect throughput. Speed tests do not establish detector accuracy or browser presentation FPS.
+
+Local benchmark records were saved under ignored `artifacts/performance/`, including `final-api-benchmark.json`. Fresh clones do not contain those recordings or benchmark artifacts. New completed results expose `summary.performance` for measuring analyzer duration, source FPS throughput, first-frame preparation, device, working dimensions, and decoder.
+
+## Training pipeline details
+
+The repository implements dataset preparation and candidate training; the shipped development checkpoint has not been weight-fine-tuned by these changes. Tracking, class consensus, appearance matching, decoding, and playback optimization operate around the existing weights.
+
+### Preparing and reviewing examples
+
+1. `prepare-training.py` reads completed local manifests and their original MP4s. By default it chooses up to three distinct filename/duration recording combinations.
+2. It selects up to 20 evenly distributed frames per recording, adds examples around early class disagreements, and includes early frames when conflicts exist. It extracts full-resolution images from the original videos.
+3. The final selected recording is assigned to validation when multiple recordings are present; other selected recordings go to training. A single source cannot supply both disjoint splits in this workflow.
+4. Existing predictions become proposed YOLO labels in `draft-labels/` and editable annotations in `review.json`. Approved `labels/` files are not created by preparation.
+5. The review page lets the reviewer select a box, change its class, draw missing boxes, and delete false boxes. **Save reviewed image** validates and writes its YOLO labels and sets its review flag.
+
+```text
+artifacts/training/vehicle-consistency/
+    data.yaml
+    classes.txt
+    review.json
+    images/train/*.jpg
+    images/val/*.jpg
+    draft-labels/train/*.txt
+    draft-labels/val/*.txt
+    labels/train/*.txt       created after review
+    labels/val/*.txt         created after review
+```
+
+YOLO detection-label lines are `class_id center_x center_y width height`, with all four coordinates normalized to the image dimensions. An empty approved label file means the image was reviewed and contains no supported objects. Review all visible supported objects, including classes outside car/truck, to avoid treating unlabeled objects as background.
+
+The local review service exposes GET `/manifest`, GET `/image?id=<image-id>`, and POST `/labels`. Save requests identify an existing image and provide class IDs and normalized `[left, top, right, bottom]` boxes. The service validates classes, finite coordinates, positive box dimensions, request size, and same-origin local requests before saving.
+
+Useful preparation commands:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/prepare-training.py --output artifacts/training/another-review-set --per-video 20
+.\.venv\Scripts\python.exe scripts/prepare-training.py --manifest artifacts/uploads/<job-id>/patrol.json --output artifacts/training/single-recording-review
+.\.venv\Scripts\python.exe scripts/review-training.py --dataset artifacts/training/another-review-set --port 5174
+```
+
+Replace `<job-id>` with an actual completed job UUID. `--manifest` can be repeated to choose multiple recordings. Existing review sets are not overwritten. The generated `data.yaml` uses an absolute dataset root; update that path if moving the dataset to another machine.
+
+### Validation, training, and model selection
+
+Before training, `finetune-model.py` checks that every image is reviewed, both splits exist, their source video names do not overlap, image/label files exist, YOLO labels are valid, and car/truck examples are present in each split. This split check compares filenames rather than video-content fingerprints; overlapping footage and renamed copies must be excluded when choosing the held-out recording. The model's class names/order must match the reviewed dataset before training. `--dry-run` performs dataset validation without starting model training; it does not load the model or verify CUDA.
+
+| Training parameter | Starting value |
+| --- | --- |
+| Epoch limit | 40 |
+| Batch size | 4 |
+| Image size | 960 |
+| Optimizer | AdamW |
+| Initial learning rate | 0.0001 |
+| Frozen layers | First 10 |
+| Warmup epochs | 1 |
+| Early-stopping patience | 10 |
+| Data-loader workers | 0 |
+| Seed | 42 |
+| Mosaic closing window | Final 5 epochs |
+
+The sequence is baseline validation, candidate training, and candidate validation on the same held-out split. Outputs are placed under `artifacts/training-runs/` with baseline, training, and validation run names; Ultralytics can increment run directories to avoid overwriting earlier runs. Compare per-class precision/recall, mAP, car/truck confusion, and representative videos before selecting the candidate checkpoint. These starting parameters have not been established as optimal by a completed training experiment.
+
+Training accepts `--dataset`, `--model`, `--device`, `--epochs`, `--batch`, `--imgsz`, and `--dry-run`. Without an explicit device, it requires CUDA. `--device cpu` explicitly permits slower CPU training. Selecting new weights for inference is a separate action using `NIRIKSHAK_MODEL`; training does not automatically replace the active checkpoint.
+
+## Troubleshooting
+
+| Symptom | Check / action |
+| --- | --- |
+| Model unavailable | Supply one `.pt` in `models/`, or set `NIRIKSHAK_MODEL` to an existing weights file |
+| `runtimeReady` is false | Startup warmup may still be running; playback can remain available while the worker prepares |
+| Analysis uses CPU | Verify the interpreter selected by `NIRIKSHAK_PYTHON` or `.venv`, then inspect its PyTorch CUDA availability |
+| GPU inference but `runtime.decoder` is `opencv` | Check `decoder.log`, the packaged FFmpeg capabilities, source codec, and working dimensions; fallback is expected for unsupported cases |
+| Boxes stop while the video continues | Compare player time with analyzed coverage; wait for analysis or seek into analyzed footage |
+| Result ends near six seconds | Check job state/progress and cancellation/error messages; incomplete coverage is not a completed result |
+| Car/truck labels disagree | Inspect raw predictions and class support, review the dataset, then evaluate a fine-tuned candidate; stable labels alone do not establish correctness |
+| A returning object gets a new identity | Appearance association may be weak or ambiguous; review timestamps and visual evidence |
+| Browser cannot play the codec | Export an H.264 MP4, or inspect analyzed stills if inference succeeded |
+| Connection lost | Use reconnect for the active session; completed sessions can be reopened with `?job=<id>#overview` |
+| Training refuses to start | Complete label review, correct invalid/missing labels, and ensure separate train/validation recordings with car/truck examples |
+| CUDA out of memory during training | Reduce `--batch`, then reassess image size and available VRAM |
+| Changes to Python code are not reflected | Restart the backend; the worker keeps imported modules and model state resident |
+
+Check the exact local GPU runtime in PowerShell:
+
+```powershell
+nvidia-smi
+.\.venv\Scripts\python.exe -c "import torch; print(torch.__version__); print(torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')"
+Invoke-RestMethod 'http://127.0.0.1:5173/api/health'
+```
+
+## Storage and deployment boundaries
+
+`.gitignore` excludes `.venv/`, `node_modules/`, `dist/`, `artifacts/`, `public/inference/`, Python caches, model `.pt` files, and source MP4s in `videos/`. Source code, tests, configuration, and documentation are versioned. Uploaded footage and annotations are not uploaded to an external inference service by this implementation.
+
+The local static server blocks direct access to dotfiles and the `artifacts`, `models`, `videos`, `scripts`, and `tests` routes. Job media is served through the API's constrained media routes. This is a loopback development service with no account authentication, automatic retention cleanup, or distributed job scheduler.
+
+GitHub Pages serves static frontend files and cannot run Node, Python, CUDA, or the model worker. A public analysis deployment needs an appropriately provisioned backend and weights, with the frontend and API reachable under the same origin or a deliberately configured proxy. Authentication, HTTPS, storage retention, and resource controls must be designed for that deployment. A Git push alone does not provision the GPU service.
