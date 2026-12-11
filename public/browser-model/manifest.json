@@ -1,0 +1,27 @@
+{
+  "exportVersion": 3,
+  "sourceSha256": "aa3904440c362ef92b7c29faea93f1be64cf42cec4ef4964f9a7f812ffd41423",
+  "sourceFile": "skyPeak-11n_best (1).pt",
+  "confidenceThreshold": 0.25,
+  "model": {
+    "file": "detector-0c5bd7ccf401.onnx",
+    "sha256": "0c5bd7ccf401ccf8eeaae594c7b0d4f21b1ef1375ccef4338d504783cf4ebfc5",
+    "classes": [
+      "pedestrian",
+      "people",
+      "bicycle",
+      "car",
+      "van",
+      "truck",
+      "tricycle",
+      "awning-tricycle",
+      "bus",
+      "motor"
+    ],
+    "strides": [
+      8,
+      16,
+      32
+    ]
+  }
+}

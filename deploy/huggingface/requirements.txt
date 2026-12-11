@@ -1,4 +1,0 @@
-ultralytics==8.4.233
-lap>=0.5.12
-imageio-ffmpeg==0.8.2
-spaces

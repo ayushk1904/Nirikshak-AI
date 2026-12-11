@@ -1,3 +1,0 @@
-# Build-time only. These packages are not needed by the hosted browser runtime.
--r requirements-inference.txt
-onnx==1.23.2
