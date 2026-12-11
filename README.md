@@ -149,6 +149,16 @@ $env:NIRIKSHAK_MODEL = (Resolve-Path 'models/skyPeak-11n_best (1).pt').Path
 
 Open `http://localhost:7860`. Node's internal port 5173 must be available. The hosted adapter disables subprocess GPU decoding because FFmpeg cannot inherit a ZeroGPU allocation; GPU inference and tracking remain enabled.
 
+### Cloud upload performance
+
+The selected original video is immediately playable from a browser object URL while uploading. That same video buffer remains in use when detection results arrive, so the browser does not download the uploaded MP4 again. Reopened sessions without the original local file use cloud video streaming. Choosing a new recording releases the previous object URL.
+
+Cloud uploads use three parallel 4 MB parts. Each part can retry twice after transient connection failures; received parts are not uploaded again. The server writes each part at its original byte offset and starts inference only after every part arrives. Local uploads and older servers retain the original single-stream API. Neither route compresses the video, removes frames, or changes detection settings. Progress shows transferred MB, measured Mbps, and an estimated remaining time. It updates the status panel at most five times per second without rebuilding the video player.
+
+The hosted Gradio gateway disables Gradio's SSR proxy because the dashboard already serves its own HTML. This removes one HTTP hop from uploads and media requests. Internet transfer speed still differs from reading a local file. A 220 MB original takes roughly 4 minutes at 7.6 Mbps or 40 minutes at 0.7 Mbps, before analysis; these are illustrative estimates and network rates vary. Parallel uploads improve resilience but cannot exceed the available uplink.
+
+After `npm run prepare:space`, an existing Space with the same dependencies can be updated by replacing only `artifacts/huggingface-upload/application.zip` through its Files upload page and committing to main. Wait for Running, refresh the app, and check `/api/health` includes `chunkUploadBytes: 4194304` before testing the updated upload flow.
+
 Configure the repository's GitHub Pages publishing source separately. There is no deployment workflow file bundled with this implementation. Raw weights, source videos, and user uploads are ignored by Git.
 
 ## Optional offline export

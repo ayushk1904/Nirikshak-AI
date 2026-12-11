@@ -12,7 +12,7 @@ const PROJECT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const terminal = status => ['complete', 'failed', 'cancelled'].includes(status);
 const json = (res, status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify(data)); };
 
-export function createVideoApi({ storageRoot = process.env.NIRIKSHAK_STORAGE || path.join(PROJECT, 'artifacts', 'uploads'), modelDirectory = path.join(PROJECT, 'models'), maxUploadBytes = 1024 ** 3, runInference } = {}) {
+export function createVideoApi({ storageRoot = process.env.NIRIKSHAK_STORAGE || path.join(PROJECT, 'artifacts', 'uploads'), modelDirectory = path.join(PROJECT, 'models'), maxUploadBytes = 1024 ** 3, chunkBytes = 4 * 1024 ** 2, runInference } = {}) {
   const runtime = runInference ? null : createInferenceRuntime(PROJECT);
   const infer = runInference || runtime.run;
   const jobs = new Map();
@@ -40,6 +40,29 @@ export function createVideoApi({ storageRoot = process.env.NIRIKSHAK_STORAGE || 
     return path.join(modelDirectory, files[0]);
   }
   const statusOf = job => ({ id: job.id, name: job.name, status: job.status, message: job.message, progress: job.progress, sampleCount: job.manifest?.frames.length || 0, bytes: job.bytes, error: job.error || null, processingFps: job.processingFps || null, etaSeconds: job.etaSeconds ?? null, accelerated: job.manifest?.runtime?.accelerated || false });
+  const validName = name => typeof name === 'string' && /\.mp4$/i.test(name) && name.length <= 240 && !/[\x00-\x1f/\\]/.test(name);
+
+  async function finishUpload(job, model) {
+    const video = path.join(job.output, 'video.mp4');
+    const file = await open(video, 'r');
+    const prefix = Buffer.alloc(64);
+    try { await file.read(prefix, 0, prefix.length, 0); } finally { await file.close(); }
+    if (!job.bytes || !prefix.includes(Buffer.from('ftyp'), 4)) throw new Error('This file is not a valid MP4 video. Choose an MP4 exported by your camera or editor.');
+    const configFile = path.join(job.output, 'job.json');
+    await writeFile(configFile, JSON.stringify({ video, model, output: job.output, assetBase: `/api/jobs/${job.id}/media`, name: job.name }));
+    job.controller.signal.throwIfAborted();
+    processJob(job, configFile);
+  }
+
+  // Abandoned chunk sessions should not reserve the single processor forever.
+  const expiry = setInterval(() => {
+    for (const job of jobs.values()) if (job.parts && job.status === 'uploading' && Date.now() - job.touched > 10 * 60 * 1000) {
+      job.status = 'cancelled'; job.message = 'Upload expired. Choose the video again.'; job.controller.abort();
+      if (activeJob === job) activeJob = null;
+      unlink(path.join(job.output, 'video.mp4')).catch(() => {});
+    }
+  }, 60_000);
+  expiry.unref();
 
   function processJob(job, configFile) {
     job.status = 'loading'; job.message = 'Loading the detection modelâ€¦';
@@ -74,8 +97,64 @@ export function createVideoApi({ storageRoot = process.env.NIRIKSHAK_STORAGE || 
       if (!url.pathname.startsWith('/api/')) return null;
       if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}` && req.headers.origin !== `https://${req.headers.host}`) { json(res, 403, { error: 'Use the upload page from this app.' }); return; }
       if (url.pathname === '/api/health' && req.method === 'GET') {
-        try { const model = await modelFile(); json(res, 200, { available: true, model: path.basename(model), maxUploadBytes, busy: Boolean(activeJob), runtimeReady: runtime?.ready ?? true, runtime: process.env.NIRIKSHAK_RUNTIME === 'zerogpu' ? 'zerogpu' : 'local' }); }
+        try { const model = await modelFile(); json(res, 200, { available: true, model: path.basename(model), maxUploadBytes, busy: Boolean(activeJob), runtimeReady: runtime?.ready ?? true, runtime: process.env.NIRIKSHAK_RUNTIME === 'zerogpu' ? 'zerogpu' : 'local', chunkUploadBytes: chunkBytes, uploadConcurrency: 3 }); }
         catch (error) { json(res, 503, { available: false, error: error.message, maxUploadBytes }); }
+        return;
+      }
+      if (url.pathname === '/api/videos/init' && req.method === 'POST') {
+        if (activeJob) { json(res, 409, { error: 'Another video is being uploaded or analyzed. Please wait.' }); return; }
+        try {
+          let body = '';
+          for await (const chunk of req) { body += chunk.toString(); if (body.length > 2048) throw new Error('Invalid upload request.'); }
+          const { name, size } = JSON.parse(body);
+          if (!validName(name) || !Number.isSafeInteger(size) || size <= 0) { json(res, 400, { error: 'Choose a non-empty MP4 video.' }); return; }
+          if (size > maxUploadBytes) { json(res, 413, { error: 'The upload exceeds the 1 GB limit.' }); return; }
+          let model;
+          try { model = await modelFile(); } catch (error) { json(res, 503, { error: error.message }); return; }
+          if (activeJob) { json(res, 409, { error: 'Another video is being uploaded or analyzed. Please wait.' }); return; }
+          const id = randomUUID(), output = path.resolve(storageRoot, id);
+          const job = { id, name, output, model, bytes: 0, status: 'uploading', progress: 0, message: 'Uploading video',
+            parts: { size, received: new Set(), inFlight: new Set(), count: Math.ceil(size / chunkBytes) }, touched: Date.now(), controller: new AbortController() };
+          jobs.set(id, job); activeJob = job;
+          try {
+            await mkdir(output, { recursive: true });
+            const file = await open(path.join(output, 'video.mp4'), 'wx'); await file.close();
+          } catch (error) { job.status = 'failed'; if (activeJob === job) activeJob = null; throw error; }
+          json(res, 201, { ...statusOf(job), chunkBytes, chunkCount: job.parts.count });
+        } catch (error) { if (!res.destroyed) json(res, 400, { error: error.message || 'Invalid upload request.' }); }
+        return;
+      }
+      const uploadPart = /^\/api\/jobs\/([a-f0-9-]{36})\/(?:chunks\/(\d+)|(finish))$/.exec(url.pathname);
+      if (uploadPart) {
+        const job = jobs.get(uploadPart[1]);
+        if (!job?.parts) { json(res, 404, { error: 'Upload session not found. Choose the video again.' }); return; }
+        if (uploadPart[3]) {
+          if (req.method !== 'POST') { json(res, 405, { error: 'Use POST to finish an upload.' }); return; }
+          if (['loading', 'processing', 'complete'].includes(job.status)) { json(res, 202, statusOf(job)); return; }
+          if (job.status !== 'uploading' || job.parts.received.size !== job.parts.count || job.parts.inFlight.size) { json(res, 409, { error: 'The upload is incomplete.' }); return; }
+          job.status = 'finalizing';
+          try { await finishUpload(job, job.model); json(res, 202, statusOf(job)); }
+          catch (error) { job.status = 'failed'; job.error = error.message; if (activeJob === job) activeJob = null; json(res, 400, { error: error.message }); }
+          return;
+        }
+        if (req.method !== 'PUT') { json(res, 405, { error: 'Use PUT to upload a part.' }); return; }
+        const index = Number(uploadPart[2]);
+        if (job.status !== 'uploading') { json(res, 409, { error: 'This upload is no longer active.' }); return; }
+        if (!Number.isSafeInteger(index) || index < 0 || index >= job.parts.count) { json(res, 400, { error: 'Invalid upload part.' }); return; }
+        if (job.parts.received.has(index)) { json(res, 200, { received: index }); return; }
+        if (job.parts.inFlight.has(index) || job.parts.inFlight.size >= 3) { json(res, 429, { error: 'Upload part is busy. Retry shortly.' }); return; }
+        const expected = Math.min(chunkBytes, job.parts.size - index * chunkBytes);
+        if (req.headers['content-length'] && Number(req.headers['content-length']) !== expected) { json(res, 400, { error: 'Incorrect upload part length.' }); return; }
+        job.parts.inFlight.add(index); job.touched = Date.now();
+        let bytes = 0;
+        try {
+          const meter = new Transform({ transform(chunk, encoding, callback) { bytes += chunk.length; callback(bytes > expected ? new Error('Upload part is too large.') : null, chunk); } });
+          await pipeline(req, meter, createWriteStream(path.join(job.output, 'video.mp4'), { flags: 'r+', start: index * chunkBytes }), { signal: job.controller.signal });
+          if (bytes !== expected) throw new Error('Upload part was interrupted. Retry this part.');
+          job.parts.received.add(index); job.bytes += bytes; job.progress = job.bytes / job.parts.size;
+          json(res, 200, { received: index });
+        } catch (error) { if (!res.destroyed) json(res, 400, { error: error.message }); }
+        finally { job.parts.inFlight.delete(index); job.touched = Date.now(); }
         return;
       }
       if (url.pathname === '/api/videos' && req.method === 'POST') {
@@ -117,7 +196,9 @@ export function createVideoApi({ storageRoot = process.env.NIRIKSHAK_STORAGE || 
       const job = match && await savedJob(match[1]);
       if (!job) { json(res, 404, { error: 'This video session was not found. Upload the video again.' }); return; }
       if (match[2] === 'cancel' && req.method === 'POST') {
+        const uploading = job.status === 'uploading';
         if (!terminal(job.status)) { job.status = 'cancelled'; job.message = 'Analysis cancelled'; job.controller.abort(); }
+        if (job.parts && uploading && activeJob === job) activeJob = null;
         json(res, 200, statusOf(job)); return;
       }
       if (match[2] === 'cancel') { json(res, 405, { error: 'Use POST to cancel analysis.' }); return; }
@@ -135,6 +216,6 @@ export function createVideoApi({ storageRoot = process.env.NIRIKSHAK_STORAGE || 
       }
       json(res, 200, statusOf(job));
     },
-    close() { runtime?.close(); for (const job of jobs.values()) if (!terminal(job.status)) { job.status = 'cancelled'; job.controller.abort(); } },
+    close() { clearInterval(expiry); runtime?.close(); for (const job of jobs.values()) if (!terminal(job.status)) { job.status = 'cancelled'; job.controller.abort(); } },
   };
 }

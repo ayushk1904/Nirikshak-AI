@@ -14,11 +14,11 @@ async function eventually(fn) {
   throw new Error('Expected analysis state was not reached.');
 }
 
-async function setup(t, runInference) {
+async function setup(t, runInference, options = {}) {
   const directory = await mkdtemp(path.join(tmpdir(), 'nirikshak-api-test-'));
   await mkdir(path.join(directory, 'models'));
   await writeFile(path.join(directory, 'models', 'test.pt'), 'test-only weights');
-  const api = createVideoApi({ storageRoot: path.join(directory, 'uploads'), modelDirectory: path.join(directory, 'models'), maxUploadBytes: 128, runInference });
+  const api = createVideoApi({ storageRoot: path.join(directory, 'uploads'), modelDirectory: path.join(directory, 'models'), maxUploadBytes: 128, runInference, ...options });
   const server = createStaticServer(directory, { videoApi: api });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
@@ -150,4 +150,50 @@ test('a worker cannot mark the first six seconds of a longer recording as comple
   });
   assert.match(failed.error, /did not cover the full video/);
   assert.notEqual(failed.progress, 1);
+});
+
+test('parallel upload parts preserve every original byte, allow a retry, and start inference once', async t => {
+  let original, runs = 0;
+  const { base } = await setup(t, async (configFile, emit) => {
+    runs++;
+    const config = JSON.parse(await readFile(configFile, 'utf8'));
+    original = await readFile(config.video);
+    const video = { url: `${config.assetBase}/video.mp4`, duration: 1, fps: 30, frameCount: 30, width: 640, height: 360 };
+    emit({ type: 'metadata', manifest: { video, sampleInterval: 0.5, frames: [] } });
+    emit({ type: 'sample', progress: 0.5, frame: { seconds: 0, detections: [] } });
+    emit({ type: 'sample', progress: 1, frame: { seconds: 0.5, detections: [] } });
+    emit({ type: 'complete', video, summary: {} });
+  }, { chunkBytes: 8 });
+  const create = () => fetch(`${base}/api/videos/init`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'parallel.mp4', size: mp4.length }) });
+  const session = await (await create()).json();
+  assert.equal(session.chunkCount, 4);
+  assert.equal((await create()).status, 409);
+  const put = (index, bytes = mp4.subarray(index * 8, (index + 1) * 8)) => fetch(`${base}/api/jobs/${session.id}/chunks/${index}`, { method: 'PUT', body: bytes });
+  const finish = () => fetch(`${base}/api/jobs/${session.id}/finish`, { method: 'POST' });
+  assert.equal((await finish()).status, 409);
+  assert.equal((await put(4)).status, 400);
+  assert.equal((await put(0, Buffer.alloc(9))).status, 400);
+  for (const response of await Promise.all([put(2), put(0), put(1)])) assert.equal(response.status, 200);
+  assert.equal((await put(0)).status, 200); // A lost response may cause a duplicate request.
+  assert.equal((await put(3)).status, 200);
+  assert.equal((await finish()).status, 202);
+  await eventually(() => original);
+  assert.deepEqual(original, mp4);
+  assert.equal((await finish()).status, 202);
+  assert.equal(runs, 1);
+});
+
+test('cancelled chunk uploads release their slot and cannot be finished or receive more parts', async t => {
+  let runs = 0;
+  const { base } = await setup(t, async () => { runs++; }, { chunkBytes: 8 });
+  const init = data => fetch(`${base}/api/videos/init`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  assert.equal((await init({ name: 'bad.txt', size: 32 })).status, 400);
+  assert.equal((await init({ name: 'large.mp4', size: 129 })).status, 413);
+  const job = await (await init({ name: 'cancel.mp4', size: 32 })).json();
+  const cancel = await fetch(`${base}/api/jobs/${job.id}/cancel`, { method: 'POST' });
+  assert.equal(cancel.status, 200);
+  assert.equal((await fetch(`${base}/api/jobs/${job.id}/chunks/0`, { method: 'PUT', body: mp4.subarray(0, 8) })).status, 409);
+  assert.equal((await fetch(`${base}/api/jobs/${job.id}/finish`, { method: 'POST' })).status, 409);
+  assert.equal((await init({ name: 'next.mp4', size: 32 })).status, 201);
+  assert.equal(runs, 0);
 });

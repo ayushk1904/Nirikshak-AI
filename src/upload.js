@@ -1,4 +1,6 @@
 // Raw-file uploads avoid buffering MP4s into JavaScript memory or multipart parsing.
+import { uploadInChunks } from './chunk-upload.js';
+import { createUploadMeter } from './upload-progress.js';
 export function validateVideo(file, limit = 1024 ** 3) {
   if (!file || !/\.mp4$/i.test(file.name)) return 'Choose an MP4 video file.';
   if (!file.size) return 'The video file is empty. Choose another MP4.';
@@ -10,7 +12,7 @@ const unavailable = 'The analysis service is unavailable. Open the hosted Niriks
 export const isAnalyzing = phase => ['uploading', 'loading', 'processing'].includes(phase);
 
 export function createUploadController({ onUpdate, onResults }) {
-  const state = { phase: 'idle', available: null, runtime: 'local', error: '', name: '', progress: 0, sampleCount: 0, jobId: null, maxUploadBytes: 1024 ** 3, processingFps: null, etaSeconds: null, accelerated: false };
+  const state = { phase: 'idle', available: null, runtime: 'local', error: '', name: '', progress: 0, sampleCount: 0, jobId: null, previewUrl: null, chunkUploadBytes: 0, uploadedBytes: 0, totalBytes: 0, uploadBytesPerSecond: null, uploadEtaSeconds: null, maxUploadBytes: 1024 ** 3, processingFps: null, etaSeconds: null, accelerated: false };
   let request, cloudSubmission, timer, generation = 0, resultCount = 0, completedResults = false, accumulated = null;
   async function api(url, options) {
     const response = await fetch(url, { cache: 'no-store', ...options });
@@ -20,7 +22,7 @@ export function createUploadController({ onUpdate, onResults }) {
     return body;
   }
   async function checkHealth() {
-    try { const health = await api('/api/health', { signal: AbortSignal.timeout(15000) }); state.available = health.available; state.runtime = health.runtime || 'local'; state.maxUploadBytes = health.maxUploadBytes; state.error = ''; }
+    try { const health = await api('/api/health', { signal: AbortSignal.timeout(15000) }); state.available = health.available; state.runtime = health.runtime || 'local'; state.chunkUploadBytes = health.chunkUploadBytes || 0; state.maxUploadBytes = health.maxUploadBytes; state.error = ''; }
     catch (error) { state.available = false; state.error = error.message === 'Failed to fetch' ? unavailable : error.message; }
     onUpdate();
   }
@@ -56,15 +58,30 @@ export function createUploadController({ onUpdate, onResults }) {
     if (state.available !== true) { await checkHealth(); if (!state.available) return; }
     const version = ++generation;
     clearTimeout(timer); resultCount = 0; completedResults = false; accumulated = null;
-    Object.assign(state, { phase: 'uploading', name: file.name, error: '', progress: 0, sampleCount: 0, jobId: null });
+    if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+    Object.assign(state, { phase: 'uploading', name: file.name, error: '', progress: 0, sampleCount: 0, jobId: null,
+      previewUrl: URL.createObjectURL(file), uploadedBytes: 0, totalBytes: file.size, uploadBytesPerSecond: null, uploadEtaSeconds: null });
     onUpdate();
+    const meter = createUploadMeter();
+    let lastProgressPaint = 0;
+    const onProgress = (loaded, total) => {
+      if (version !== generation) return;
+      Object.assign(state, meter(loaded, total), { progress: loaded / total });
+      const now = performance.now();
+      if (now - lastProgressPaint >= 200 || loaded === total) { lastProgressPaint = now; onUpdate(); }
+    };
     try {
-      const job = await new Promise((resolve, reject) => {
+      const controller = new AbortController();
+      const job = state.runtime === 'zerogpu' && state.chunkUploadBytes ? await (() => {
+        request = { abort: () => controller.abort() };
+        return uploadInChunks(file, { api, signal: controller.signal, onProgress,
+          onSession(session) { if (version === generation) { state.jobId = session.id; onUpdate(); } } });
+      })() : await new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest(); request = xhr;
         xhr.open('POST', '/api/videos');
         xhr.setRequestHeader('Content-Type', 'video/mp4');
         xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
-        xhr.upload.onprogress = event => { if (version === generation && event.lengthComputable) { state.progress = event.loaded / event.total; onUpdate(); } };
+        xhr.upload.onprogress = event => { if (event.lengthComputable) onProgress(event.loaded, event.total); };
         xhr.onerror = () => reject(new Error('The upload connection was interrupted. Please try again.'));
         xhr.onabort = () => reject(new Error('Upload cancelled.'));
         xhr.onload = () => {
@@ -122,5 +139,12 @@ export function createUploadController({ onUpdate, onResults }) {
       onUpdate();
     }
   }
-  return { state, upload, resume, cancel, checkHealth, reconnect() { if (state.jobId) { state.error = ''; poll(generation); } else checkHealth(); } };
+  return { state, upload, resume, cancel, checkHealth,
+    reset() {
+      if (isAnalyzing(state.phase) || state.phase === 'disconnected') return;
+      ++generation; clearTimeout(timer);
+      if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+      Object.assign(state, { phase: 'idle', previewUrl: null, jobId: null, error: '', name: '', progress: 0, sampleCount: 0 });
+    },
+    reconnect() { if (state.jobId) { state.error = ''; poll(generation); } else checkHealth(); } };
 }

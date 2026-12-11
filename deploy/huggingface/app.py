@@ -93,7 +93,7 @@ def create_app(root, model, gpu=spaces.GPU, backend='http://127.0.0.1:5173'):
     app.add_api_route('/index.html', proxy, methods=['GET', 'HEAD'])
     for prefix in ('src', 'public'):
         app.add_api_route('/' + prefix + '/{asset:path}', proxy, methods=['GET', 'HEAD'])
-    app.add_api_route('/api/{endpoint:path}', proxy, methods=['GET', 'HEAD', 'POST', 'OPTIONS'])
+    app.add_api_route('/api/{endpoint:path}', proxy, methods=['GET', 'HEAD', 'POST', 'PUT', 'OPTIONS'])
     return app
 
 
@@ -137,7 +137,7 @@ def main():
                 raise RuntimeError('The dashboard API did not become ready.')
         app = create_app(ROOT, model)
         app.launch(server_name='0.0.0.0', server_port=int(os.environ.get('PORT', 7860)),
-                   show_error=True, blocked_paths=[str(ROOT / 'models'), str(ROOT / '.git')])
+                   show_error=True, ssr_mode=False, blocked_paths=[str(ROOT / 'models'), str(ROOT / '.git')])
     finally:
         node.terminate()
         try:

@@ -62,3 +62,39 @@ test('processing downloads only new frames and completion refreshes corrected ea
   assert.equal(controller.state.phase, 'complete');
   assert.equal(scheduled.length, 0);
 });
+
+test('the original video is playable before upload finishes and its URL is released on reset', async t => {
+  const old = globalThis.XMLHttpRequest;
+  t.after(() => { if (old === undefined) delete globalThis.XMLHttpRequest; else globalThis.XMLHttpRequest = old; });
+  let sent = false;
+  const originalFetch = globalThis.fetch;
+  globalThis.XMLHttpRequest = class {
+    upload = {};
+    open() {}
+    setRequestHeader() {}
+    send() { sent = true; }
+    abort() { this.onabort(); }
+  };
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url.startsWith('blob:')) return originalFetch(url);
+    return new Response(JSON.stringify({ available: true, maxUploadBytes: 1024 ** 3 }), { headers: { 'content-type': 'application/json' } });
+  });
+  const file = new File(['original footage'], 'flight.mp4', { type: 'video/mp4' });
+  const controller = createUploadController({ onUpdate() {}, onResults() {} });
+  await controller.checkHealth();
+  const upload = controller.upload(file);
+  assert.equal(sent, true);
+  assert.equal(controller.state.phase, 'uploading');
+  assert.match(controller.state.previewUrl, /^blob:/);
+  const preview = controller.state.previewUrl;
+  assert.equal(await (await originalFetch(preview)).text(), 'original footage');
+  const revoked = [];
+  const revoke = URL.revokeObjectURL;
+  t.mock.method(URL, 'revokeObjectURL', url => { revoked.push(url); revoke.call(URL, url); });
+  await controller.cancel();
+  await upload;
+  assert.equal(controller.state.previewUrl, preview);
+  controller.reset();
+  assert.equal(controller.state.previewUrl, null);
+  assert.deepEqual(revoked, [preview]);
+});

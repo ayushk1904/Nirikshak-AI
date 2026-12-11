@@ -33,6 +33,9 @@
 .upload-status { padding: 18px 23px; border-top: 1px solid var(--border); }
 .upload-status-heading { display: flex; justify-content: space-between; gap: 14px; }
 .upload-filename { margin-top: 7px; overflow-wrap: anywhere; color: var(--muted); font-size: 13px; }
+.upload-transfer { display: block; margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.6; font-variant-numeric: tabular-nums; }
+.workspace-working > [data-upload-status] { width: 100%; }
+.upload-workspace.has-video-preview .workspace-working { min-height: 0; padding-top: 24px; padding-bottom: 12px; }
 .upload-status progress { width: 100%; height: 9px; margin-top: 14px; accent-color: var(--mint); }
 .upload-status-actions { display: flex; gap: 9px; flex-wrap: wrap; margin-top: 12px; }
 .upload-status-actions:empty { display: none; }

@@ -2,6 +2,7 @@ import { patrols, filterFrames, filterAlerts, answerQuestion } from './data.js';
 import { yardScene } from './scene.js';
 import { createDetectionPatrol, detectionOverlay, updateDetectionOverlay, detectionScene, escapeHtml as html, formatVideoTime, sampleAtTime } from './detections.js';
 import { createUploadController, isAnalyzing } from './upload.js';
+import { uploadTransferText } from './upload-progress.js';
 import { landingPage, filterLandingPreview } from './landing.js';
 import { followVideoFrames, preserveVideoElement, detectionPlaybackReady, videoPlaybackAvailable, analyzedVideoSeconds } from './video-playback.js';
 
@@ -77,12 +78,20 @@ function uploadStatus(showName = true) {
   const labels = { uploading: 'Sending file', loading: uploads.state.runtime === 'zerogpu' ? 'Waiting for cloud GPU' : 'Preparing model', processing: 'Analyzing', complete: 'Complete', failed: 'Analysis failed', cancelled: 'Cancelled', disconnected: 'Connection lost' };
   const busy = isAnalyzing(job.phase);
   if (job.phase === 'complete' && !showName && !job.error) return `<div class="upload-status completion-status" role="status"><div class="upload-status-heading"><i aria-hidden="true"></i><strong>Complete</strong></div><a class="button" href="/api/jobs/${job.jobId}/results?download=1" download="detections.json" aria-label="Download detection data">Export JSON &nearr;</a></div>`;
-  return `<div class="upload-status ${busy ? 'is-processing' : ''}" role="status">${job.phase !== 'idle' ? `<div class="upload-status-heading"><strong>${labels[job.phase] || 'Analysis'}</strong><span>${job.phase === 'loading' ? 'Please wait...' : busy || job.phase === 'complete' ? `${Math.round(job.progress * 100)}%` : ''}</span></div>` : ''}${showName && job.name ? `<p class="upload-filename">${html(job.name)}</p>` : ''}${busy ? `<progress max="1" ${job.phase === 'loading' ? '' : `value="${job.progress}"`} aria-label="${labels[job.phase]} progress"></progress>` : ''}${job.sampleCount ? `<span class="processed-count">${job.sampleCount} ${job.sampleCount === 1 ? 'frame' : 'frames'}${job.processingFps ? ` &middot; ${job.processingFps.toFixed(1)} fps${job.accelerated ? ' &middot; GPU' : ''}${Number.isFinite(job.etaSeconds) && busy ? ` &middot; about ${Math.ceil(job.etaSeconds)}s remaining` : ''}` : ''}</span>` : ''}${job.error ? `<p class="upload-error" role="alert">${html(job.error)}</p>` : ''}<div class="upload-status-actions">${busy || job.phase === 'disconnected' ? '<button data-action="upload-cancel">Cancel</button>' : ''}${job.phase === 'disconnected' || job.available === false ? '<button data-action="upload-retry">Retry connection</button>' : ''}${job.sampleCount && job.jobId ? `<a class="button" href="/api/jobs/${job.jobId}/results?download=1" download="detections.json" aria-label="Download detection data">Export JSON &nearr;</a>` : ''}</div></div>`;
+  return `<div class="upload-status ${busy ? 'is-processing' : ''}" role="status">${job.phase !== 'idle' ? `<div class="upload-status-heading"><strong>${labels[job.phase] || 'Analysis'}</strong><span>${job.phase === 'loading' ? 'Please wait...' : busy || job.phase === 'complete' ? `${Math.round(job.progress * 100)}%` : ''}</span></div>` : ''}${showName && job.name ? `<p class="upload-filename">${html(job.name)}</p>` : ''}${busy ? `<progress max="1" ${job.phase === 'loading' ? '' : `value="${job.progress}"`} aria-label="${labels[job.phase]} progress"></progress>` : ''}${job.phase === 'uploading' ? `<span class="upload-transfer">${uploadTransferText(job)}</span>` : ''}${job.sampleCount ? `<span class="processed-count">${job.sampleCount} ${job.sampleCount === 1 ? 'frame' : 'frames'}${job.processingFps ? ` &middot; ${job.processingFps.toFixed(1)} fps${job.accelerated ? ' &middot; GPU' : ''}${Number.isFinite(job.etaSeconds) && busy ? ` &middot; about ${Math.ceil(job.etaSeconds)}s remaining` : ''}` : ''}</span>` : ''}${job.error ? `<p class="upload-error" role="alert">${html(job.error)}</p>` : ''}<div class="upload-status-actions">${busy || job.phase === 'disconnected' ? '<button data-action="upload-cancel">Cancel</button>' : ''}${job.phase === 'disconnected' || job.available === false ? '<button data-action="upload-retry">Retry connection</button>' : ''}${job.sampleCount && job.jobId ? `<a class="button" href="/api/jobs/${job.jobId}/results?download=1" download="detections.json" aria-label="Download detection data">Export JSON &nearr;</a>` : ''}</div></div>`;
 }
 function uploadOverview() {
   const busy = isAnalyzing(uploads.state.phase);
-  const preview = uploads.state.jobId && uploads.state.phase !== 'complete' ? `<div class="recorded-scene upload-video-preview"><video id="patrol-video" data-patrol="drone" data-upload-preview src="/api/jobs/${html(uploads.state.jobId)}/media/video.mp4" controls playsinline preload="metadata" aria-label="Uploaded video preview"></video></div><p class="playback-preparation">Your video is ready to play. ${busy ? 'Detection is preparing in the background.' : 'Detection is incomplete, but playback remains available.'}</p>` : '';
-  return `<section class="panel upload-workspace ${busy ? 'workspace-busy' : ''}" aria-label="Video workspace">${busy ? `<div class="workspace-working"><span class="analysis-spinner" aria-hidden="true"></span>${uploadStatus()}</div>` : `<div class="video-dropzone" data-dropzone><div class="upload-symbol"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M24 32V10m-8 8 8-8 8 8M10 30v9h28v-9"/></svg></div><h2>Drop your footage here</h2><p>MP4 &middot; Up to 1 GB${uploads.state.runtime === 'zerogpu' ? ' &middot; Use short clips' : ''}</p><button class="primary upload-button" data-action="choose-video" ${uploads.state.available === false ? 'disabled' : ''}>Choose file <span aria-hidden="true">&nearr;</span></button></div>${uploadStatus()}`}${preview}<div class="workspace-footer"><span><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="3" y="3" width="14" height="10" rx="2"/><path d="M7 17h6m-3-4v4"/></svg>${uploads.state.runtime === 'zerogpu' ? 'Cloud GPU ? Daily quota applies' : 'Processed by this server'}</span><button class="text-link" data-action="selector" aria-haspopup="dialog">Try an example <span aria-hidden="true">&nearr;</span></button></div></section>`;
+  const previewSource = uploads.state.previewUrl || (uploads.state.jobId ? `/api/jobs/${uploads.state.jobId}/media/video.mp4` : null);
+  const preview = previewSource && uploads.state.phase !== 'complete' ? `<div class="recorded-scene upload-video-preview"><video id="patrol-video" data-patrol="drone" data-upload-preview src="${html(previewSource)}" controls playsinline preload="metadata" aria-label="Selected video preview"></video></div><p class="playback-preparation" data-upload-preview-note>${uploadPreviewNote()}</p>` : '';
+  return `<section class="panel upload-workspace ${previewSource ? 'has-video-preview' : ''} ${busy ? 'workspace-busy' : ''}" aria-label="Video workspace">${busy ? `<div class="workspace-working"><span class="analysis-spinner" aria-hidden="true"></span><div data-upload-status>${uploadStatus()}</div></div>` : `<div class="video-dropzone" data-dropzone><div class="upload-symbol"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M24 32V10m-8 8 8-8 8 8M10 30v9h28v-9"/></svg></div><h2>Drop your footage here</h2><p>MP4 &middot; Up to 1 GB${uploads.state.runtime === 'zerogpu' ? ' &middot; Use short clips' : ''}</p><button class="primary upload-button" data-action="choose-video" ${uploads.state.available === false ? 'disabled' : ''}>Choose file <span aria-hidden="true">&nearr;</span></button></div>${uploadStatus()}`}${preview}<div class="workspace-footer"><span><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="3" y="3" width="14" height="10" rx="2"/><path d="M7 17h6m-3-4v4"/></svg>${uploads.state.runtime === 'zerogpu' ? 'Cloud GPU &middot; Daily quota applies' : 'Processed by this server'}</span><button class="text-link" data-action="selector" aria-haspopup="dialog">Try an example <span aria-hidden="true">&nearr;</span></button></div></section>`;
+}
+function uploadPreviewNote() {
+  return uploads.state.phase === 'uploading'
+    ? 'Play your original video while it uploads. Detection starts after the transfer finishes.'
+    : isAnalyzing(uploads.state.phase)
+      ? 'Your video is ready to play. Detection is preparing in the background.'
+      : 'Detection is incomplete, but playback remains available.';
 }
 function emptyWorkspace(view) {
   const frames = view === 'frames';
@@ -99,6 +108,7 @@ function receiveUploadedResults(manifest, first) {
     history.replaceState(null, '', url);
   }
   const recorded = createDetectionPatrol(manifest);
+  recorded.video = { ...recorded.video, playbackUrl: uploads.state.previewUrl || recorded.video.url };
   patrols.drone = recorded;
   if (state.patrolId === 'upload' || state.patrolId === 'drone') {
     state.patrolId = 'drone';
@@ -111,6 +121,16 @@ function receiveUploadedResults(manifest, first) {
 function updateUploadView() {
   if (route()[0] === 'home') return;
   const video = document.querySelector('#patrol-video');
+  if (state.patrolId === 'upload' && video?.hasAttribute('data-upload-preview') && !state.selector) {
+    const workspace = document.querySelector('.upload-workspace');
+    const status = workspace?.querySelector('[data-upload-status]');
+    if (status && workspace.classList.contains('workspace-busy') === isAnalyzing(uploads.state.phase)) {
+      status.innerHTML = uploadStatus();
+      const note = workspace.querySelector('[data-upload-preview-note]');
+      if (note) note.textContent = uploadPreviewNote();
+      return;
+    }
+  }
   if (state.patrolId === 'drone' && video && !video.hasAttribute('data-upload-preview') && !state.selector) {
     document.querySelector('[data-upload-status]').innerHTML = uploadStatus(false);
     document.querySelector('[data-action="upload-new"]').disabled = isAnalyzing(uploads.state.phase) || uploads.state.phase === 'disconnected';
@@ -131,7 +151,7 @@ function recordedFrameInfo(frame) {
 }
 function recordedReplay(p, frame) {
   return `<section class="panel replay recorded-replay" aria-label="Patrol replay">${panelTitle(`<span class="recording-name" title="${html(p.video.file)}">${html(p.video.file)}</span>`, `<button data-action="upload-new" ${isAnalyzing(uploads.state.phase) || uploads.state.phase === 'disconnected' ? 'disabled' : ''}>＋ New video</button>`)}<div data-upload-status>${uploadStatus(false)}</div>
-    <div class="recorded-scene" style="aspect-ratio:${p.video.width}/${p.video.height}"><video id="patrol-video" data-patrol="${p.id}" src="${html(p.video.url)}" poster="${html(frame.image)}" controls playsinline preload="metadata" aria-label="Uploaded drone video"></video><svg data-detection-overlay viewBox="0 0 1000 ${1000 / frame.aspectRatio}" preserveAspectRatio="none" aria-label="Sampled object detections">${detectionOverlay(frame)}</svg></div>
+    <div class="recorded-scene" style="aspect-ratio:${p.video.width}/${p.video.height}"><video id="patrol-video" data-patrol="${p.id}" src="${html(p.video.playbackUrl || p.video.url)}" poster="${html(frame.image)}" controls playsinline preload="metadata" aria-label="Uploaded drone video"></video><svg data-detection-overlay viewBox="0 0 1000 ${1000 / frame.aspectRatio}" preserveAspectRatio="none" aria-label="Sampled object detections">${detectionOverlay(frame)}</svg></div>
     <p class="video-error" role="status" hidden></p><p id="detection-playback-status" class="playback-preparation" role="status" data-playback-preparation></p><div class="frame-info" data-recorded-frame-info>${recordedFrameInfo(frame)}</div>
     <div class="replay-controls"><div class="playback-row"><div class="playback-buttons"><button class="primary" data-action="play">▶ &nbsp;Play</button><button data-action="pause" disabled>Ⅱ &nbsp;Pause</button><button data-action="next">Next sample ›</button><button data-action="restart">↻ &nbsp;Restart</button></div><span class="eyebrow" data-video-clock>${frame.time}</span></div>
     <div class="timeline recorded-timeline" role="group" aria-label="Replay timeline">${recordedTimeline(p)}</div>
@@ -379,7 +399,7 @@ app.addEventListener('click', event => {
   if (action === 'choose-video') { document.querySelector('#video-upload').click(); return; }
   if (action === 'upload-cancel') { uploads.cancel(); return; }
   if (action === 'upload-retry') { uploads.reconnect(); return; }
-  if (action === 'upload-new') { const url = new URL(location.href); url.searchParams.delete('job'); history.replaceState(null, '', url); stopPlayback(); state.patrolId = 'upload'; state.frameIndex = 0; location.hash = '#overview'; render(); return; }
+  if (action === 'upload-new') { const url = new URL(location.href); url.searchParams.delete('job'); history.replaceState(null, '', url); stopPlayback(); uploads.reset(); state.patrolId = 'upload'; state.frameIndex = 0; location.hash = '#overview'; render(); return; }
   if (action === 'toggle-theme') { applyTheme(currentTheme() === 'dark' ? 'light' : 'dark'); return; }
   if (action === 'dismiss') { if (event.target === target) closeSelector(); return; }
   if (action === 'selector') { stopPlayback(); returnFocus = target; state.selector = true; render(); document.querySelector('.close-modal').focus(); return; }
