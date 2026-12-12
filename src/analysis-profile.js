@@ -14,9 +14,3 @@ export function analysisSettings({ width, height, fps }, mode = 'fast') {
   return { width: Math.max(2, Math.round(width * scale / 2) * 2), height: Math.max(2, Math.round(height * scale / 2) * 2),
     frameRate: profile.frameRate ? Math.min(fps, profile.frameRate) : undefined, bitrate: profile.bitrate };
 }
-
-export function preparationText(preparation) {
-  if (!preparation) return '';
-  const size = bytes => `${(bytes / 1024 ** 2).toFixed(1)} MB`;
-  return `${preparation.mode === 'fast' ? 'Fast: up to 10 frames/s' : 'Detailed: source frame rate'} · ${size(preparation.sourceBytes)} → ${size(preparation.uploadBytes)}. Your original stays on this device; reopened links play the analysis copy. Compression can affect detections${preparation.mode === 'fast' ? '; brief events may be missed' : ''}.`;
-}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analysisSettings, preparationText } from '../src/analysis-profile.js';
+import { analysisSettings } from '../src/analysis-profile.js';
 import { prepareAnalysisVideo } from '../src/prepare-video.js';
 
 test('cloud copy settings bound resolution and sampling without upscaling or raising source frame rate', () => {
@@ -8,7 +8,6 @@ test('cloud copy settings bound resolution and sampling without upscaling or rai
   assert.deepEqual(analysisSettings({ width: 640, height: 360, fps: 5 }), { width: 640, height: 360, frameRate: 5, bitrate: 1_500_000 });
   assert.equal(analysisSettings({ width: 3840, height: 2160, fps: 60 }, 'detailed').frameRate, undefined);
   assert.throws(() => analysisSettings({ width: 0, height: 1, fps: 30 }), /dimensions/);
-  assert.match(preparationText({ mode: 'fast', sourceBytes: 210 * 1024 ** 2, uploadBytes: 7 * 1024 ** 2 }), /210.0 MB.*7.0 MB.*brief events/);
 });
 
 test('the preparation worker returns the encoded copy with progress and releases its resources', async () => {
