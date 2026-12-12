@@ -5,10 +5,12 @@ import { createUploadController, isAnalyzing } from './upload.js';
 import { uploadTransferText } from './upload-progress.js';
 import { landingPage, filterLandingPreview } from './landing.js';
 import { followVideoFrames, preserveVideoElement, detectionPlaybackReady, videoPlaybackAvailable, analyzedVideoSeconds } from './video-playback.js';
+import { answerDetectionChat, chatCoverage } from './detection-chat.js';
+import { detectionChatView, chatMessage } from './detection-chat-view.js';
 
 const app = document.querySelector('#app');
 patrols.upload = { id: 'upload', name: 'New recording', kind: 'upload', description: 'Start a fresh analysis', frames: [], alerts: [] };
-const state = { patrolId: 'upload', frameIndex: 0, playing: false, object: 'Any object', range: 'All times', severity: 'Any severity', type: 'Any type', selector: false, answer: null, questionIndex: null };
+const state = { patrolId: 'upload', frameIndex: 0, playing: false, object: 'Any object', range: 'All times', severity: 'Any severity', type: 'Any type', selector: false, answer: null, questionIndex: null, chatMessages: [], chatDraft: '', chatContext: null };
 let playback;
 let stopVideoFrames;
 let videoEvents;
@@ -122,7 +124,7 @@ function receiveUploadedResults(manifest, first) {
   patrols.drone = recorded;
   if (state.patrolId === 'upload' || state.patrolId === 'drone') {
     state.patrolId = 'drone';
-    if (first) Object.assign(state, { frameIndex: 0, answer: null, questionIndex: null, object: 'Any object', range: 'All times', severity: 'Any severity', type: 'Any type' });
+    if (first) { resetDetectionChat(); Object.assign(state, { frameIndex: 0, answer: null, questionIndex: null, object: 'Any object', range: 'All times', severity: 'Any severity', type: 'Any type' }); }
     state.frameIndex = Math.min(state.frameIndex, recorded.frames.length - 1);
     if (state.questionIndex !== null) state.answer = answerQuestion(recorded, recorded.questions[state.questionIndex]);
   }
@@ -149,7 +151,10 @@ function updateUploadView() {
       document.querySelector('.recorded-timeline').innerHTML = recordedTimeline(patrol());
       document.querySelector('.activity').outerHTML = activityLog();
       document.querySelector('.supporting').outerHTML = supportingFrames();
-      if (document.activeElement?.id !== 'questions') document.querySelector('.assistant').outerHTML = assistant();
+      // Do not replace the chat/input while inference appends new results.
+      const coverage = document.querySelector('[data-chat-coverage]');
+      if (coverage) coverage.textContent = chatCoverage(patrol());
+      else if (document.activeElement?.id !== 'questions') document.querySelector('.assistant').outerHTML = assistant();
     }
     updateRecordedVideo(video, uploadedResultsChanged);
     uploadedResultsChanged = false;
@@ -325,7 +330,7 @@ function activityLog() {
 }
 function assistant() {
   const p = patrol();
-  if (p.kind === 'detections') return `<section class="panel assistant">${panelTitle('Quick questions')}<div class="suggestions">${p.questions.map((question, index) => `<button data-action="ask" data-question="${index}" aria-pressed="${state.questionIndex === index}">${question}<span aria-hidden="true">↗</span></button>`).join('')}</div>${state.answer ? `<div class="mock-answer" role="status"><p>${state.answer.text}</p><div class="answer-frames">${state.answer.frames.map(id => link(id, `${p.frames.find(frame => frame.id === id).time} ↗`, 'answer-chip')).join('')}</div></div>` : ''}</section>`;
+  if (p.kind === 'detections') return detectionChatView(p, { messages: state.chatMessages, draft: state.chatDraft });
   return `<section class="panel assistant">${panelTitle('Ask about this patrol')}<p>${p.assistantSummary}</p><label class="sr-only" for="questions">Choose a suggested question</label><select id="questions" aria-label="Choose a suggested question"><option value="">Choose a suggested question... &nbsp; ↗</option>${p.questions.map((q, i) => `<option value="${i}">${q}</option>`).join('')}</select><div class="suggestions">${p.questions.map((q, i) => `<button class="text-link" data-action="ask" data-question="${i}">${q}</button>`).join('')}</div>${state.answer ? `<div class="mock-answer" role="status"><span class="eyebrow">NIRIKSHAK AI · PATROL ANSWER</span><p>${state.answer.text}</p><div class="answer-frames">${state.answer.frames.map(id => link(id, `${p.frames.find(f => f.id === id).time} ↗`, 'answer-chip')).join('')}</div></div>` : ''}</section>`;
 }
 function overview() {
@@ -398,6 +403,34 @@ function render() {
 }
 function stopPlayback() { state.playing = false; clearInterval(playback); document.querySelector('#patrol-video')?.pause(); }
 function ask(index) { state.questionIndex = index; state.answer = answerQuestion(patrol(), patrol().questions[index]); render(); }
+function resetDetectionChat() { state.chatMessages = []; state.chatDraft = ''; state.chatContext = null; }
+function clearDetectionChat() {
+  resetDetectionChat();
+  const panel = document.querySelector('.detection-chat');
+  if (!panel) return;
+  panel.querySelector('.chat-transcript').innerHTML = '<p class="chat-welcome">What would you like to know? Answers use analyzed detections and link to supporting frames.</p>';
+  panel.querySelector('[data-action="chat-clear"]').hidden = true;
+  const input = panel.querySelector('#detection-chat-input'); input.value = ''; input.focus({ preventScroll: true });
+  panel.querySelector('[type="submit"]').disabled = true;
+}
+function sendDetectionQuestion() {
+  const panel = document.querySelector('.detection-chat'), input = panel?.querySelector('#detection-chat-input');
+  const question = input?.value.trim();
+  if (!question || question.length > 500 || patrol().kind !== 'detections') return;
+  const response = answerDetectionChat(patrol(), question, { currentFrameId: currentFrame()?.id, context: state.chatContext });
+  const messages = [{ role: 'user', text: question }, { role: 'assistant', text: response.text, frames: response.frames, coverage: chatCoverage(patrol()) }];
+  state.chatMessages.push(...messages);
+  if (state.chatMessages.length > 40) state.chatMessages.splice(0, state.chatMessages.length - 40);
+  state.chatContext = response.context; state.chatDraft = ''; input.value = '';
+  const transcript = panel.querySelector('.chat-transcript');
+  transcript.querySelector('.chat-welcome')?.remove();
+  transcript.insertAdjacentHTML('beforeend', messages.map(message => chatMessage(message, patrol())).join(''));
+  while (transcript.children.length > state.chatMessages.length) transcript.firstElementChild.remove();
+  transcript.scrollTop = transcript.scrollHeight;
+  panel.querySelector('[data-action="chat-clear"]').hidden = false;
+  panel.querySelector('[type="submit"]').disabled = true;
+  input.focus({ preventScroll: true });
+}
 function closeSelector() { state.selector = false; render(); returnFocus?.focus(); document.querySelector('[data-action="selector"]')?.focus(); }
 app.addEventListener('click', event => {
   const frameLink = event.target.closest('a.frame-link');
@@ -411,12 +444,14 @@ app.addEventListener('click', event => {
   if (action === 'upload-export') { const url = uploads.exportResults(); if (url) { const download = document.createElement('a'); download.href = url; download.download = 'detections.json'; download.click(); } return; }
   if (action === 'upload-cancel') { uploads.cancel(); return; }
   if (action === 'upload-retry') { uploads.reconnect(); return; }
-  if (action === 'upload-new') { const url = new URL(location.href); url.searchParams.delete('job'); history.replaceState(null, '', url); stopPlayback(); uploads.reset(); state.patrolId = 'upload'; state.frameIndex = 0; location.hash = '#overview'; render(); return; }
+  if (action === 'chat-clear') { clearDetectionChat(); return; }
+  if (action === 'upload-new') { resetDetectionChat(); const url = new URL(location.href); url.searchParams.delete('job'); history.replaceState(null, '', url); stopPlayback(); uploads.reset(); state.patrolId = 'upload'; state.frameIndex = 0; location.hash = '#overview'; render(); return; }
   if (action === 'toggle-theme') { applyTheme(currentTheme() === 'dark' ? 'light' : 'dark'); return; }
   if (action === 'dismiss') { if (event.target === target) closeSelector(); return; }
   if (action === 'selector') { stopPlayback(); returnFocus = target; state.selector = true; render(); document.querySelector('.close-modal').focus(); return; }
   if (action === 'close-selector') { closeSelector(); return; }
   if (action === 'select-patrol') {
+    if (target.dataset.patrol !== state.patrolId) resetDetectionChat();
     stopPlayback(); state.patrolId = target.dataset.patrol; state.frameIndex = ['upload', 'detections'].includes(patrol().kind) ? 0 : patrol().frames.length - 1;
     Object.assign(state, { object: 'Any object', range: 'All times', severity: 'Any severity', type: 'Any type', answer: null, questionIndex: null, selector: false });
     if (route()[1]) location.hash = `#${route()[0]}`;
@@ -449,6 +484,20 @@ app.addEventListener('change', event => {
   if (event.target.id === 'analysis-mode') { uploads.setMode(event.target.value); return; }
   if (event.target.id === 'video-upload' && event.target.files[0]) { const file = event.target.files[0]; event.target.value = ''; uploads.upload(file); }
   if (event.target.id === 'questions' && event.target.value !== '') ask(Number(event.target.value));
+});
+app.addEventListener('input', event => {
+  if (event.target.id !== 'detection-chat-input') return;
+  state.chatDraft = event.target.value;
+  event.target.form.querySelector('[type="submit"]').disabled = !state.chatDraft.trim();
+});
+app.addEventListener('submit', event => {
+  if (event.target.id !== 'detection-chat-form') return;
+  event.preventDefault(); sendDetectionQuestion();
+});
+app.addEventListener('keydown', event => {
+  if (event.target.id === 'detection-chat-input' && event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault(); event.target.form.requestSubmit();
+  }
 });
 app.addEventListener('dragover', event => { const area = event.target.closest('[data-dropzone]'); if (area) { event.preventDefault(); area.classList.add('dragging'); } });
 app.addEventListener('dragleave', event => { const area = event.target.closest('[data-dropzone]'); if (area && !area.contains(event.relatedTarget)) area.classList.remove('dragging'); });
