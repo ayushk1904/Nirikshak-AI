@@ -2,7 +2,6 @@
 import { uploadInChunks } from './chunk-upload.js';
 import { createUploadMeter } from './upload-progress.js';
 import { prepareAnalysisVideo } from './prepare-video.js';
-import { preparationText } from './analysis-profile.js';
 import { analyzeInBrowser, supportsBrowserAnalysis } from './browser-analysis.js';
 import { stabilizeTrackClasses } from './track-classes.js';
 export function validateVideo(file, limit = 1024 ** 3) {
@@ -59,7 +58,7 @@ export function createUploadController({ onUpdate, onResults, prepare = prepareA
         const manifest = incoming.frameOffset > 0 ? { ...incoming, frames: [...accumulated.frames, ...incoming.frames] } : incoming;
         if (incoming.frameOffset > 0 && incoming.frameOffset !== resultCount) throw new Error('Detection result offset changed. Reconnect to reload results.');
         accumulated = manifest;
-        if (manifest.preparation) { state.preparation = manifest.preparation; state.notice = preparationText(manifest.preparation); }
+        if (manifest.preparation) { state.preparation = manifest.preparation; state.notice = ''; }
         onResults(manifest, resultCount === 0);
         resultCount = manifest.frames.length;
         completedResults = job.status === 'complete';
@@ -131,7 +130,7 @@ export function createUploadController({ onUpdate, onResults, prepare = prepareA
           onProgress(progress) { if (version === generation) { state.progress = progress; onUpdate(); } } });
         if (version !== generation) return;
         transferFile = prepared.file;
-        Object.assign(state, { preparation: prepared.preparation, notice: preparationText(prepared.preparation),
+        Object.assign(state, { preparation: prepared.preparation, notice: '',
           phase: 'uploading', progress: 0, totalBytes: transferFile.size });
         onUpdate();
       }
