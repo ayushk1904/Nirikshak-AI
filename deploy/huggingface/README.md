@@ -32,7 +32,9 @@ Your original plays locally in the current session. Reopened/shared sessions
 play the uploaded copy. Preparation and shared GPU waiting add time; a fixed
 15–20-second total is not guaranteed.
 
-After results appear, use **Detection chat** to type questions about classes,
+After results appear, click the animated bot at the bottom-right to open
+**Detection chat**. Close it with the cross or Escape; reopening keeps your
+conversation and draft. Type questions about classes,
 counts, timestamps, tracks and repeat appearances. Answers are computed in the
 browser from analyzed detections and link to evidence frames. No API key is
 required. Counts are not verified unique identities; unsupported questions

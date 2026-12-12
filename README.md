@@ -96,7 +96,7 @@ Uploads, sampled images, and generated results stay in the ignored `artifacts/up
 
 ## Detection chat
 
-Uploaded recordings include a **Detection chat** panel with a typed conversation instead of preset question buttons. It runs entirely in the browser using the recording's detection data, requires no API key or paid language model, and works with cloud and Device GPU results. It supports basic English detection queries and short follow-ups, rather than arbitrary video reasoning.
+After detection results appear, an animated bot button in the bottom-right corner opens **Detection chat**. The chat is collapsed by default and remains accessible across Overview, Frames and Alerts. Use the close button or **Escape** to collapse it; the conversation and draft stay available until you change or reload the recording. Bot animation respects reduced-motion preferences. It runs entirely in the browser using the recording's detection data, requires no API key or paid language model, and works with cloud and Device GPU results. It supports basic English detection queries and short follow-ups, rather than arbitrary video reasoning.
 
 | Example question | Answer uses |
 | --- | --- |
