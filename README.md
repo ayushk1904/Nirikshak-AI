@@ -86,7 +86,7 @@ node scripts/serve.mjs --dist
 
 The build copies the frontend and public assets to `dist/`. This includes any locally generated files in `public/inference/`; Git ignore rules do not remove them from a local build. Uploaded recordings in `artifacts/uploads/` are outside that copied directory. Serving the build with the command above retains the local upload API and uses the weights from `models/`. Hash routes work without a server-side route fallback. The tests cover original patrol behavior, detection-data validation, time/class filters, video byte ranges, upload validation, incremental results, cancellation, and session isolation.
 
-The verified development run passed 62 JavaScript tests and 16 Python tests. The regression using the locally reported frames is skipped when its ignored example recording is absent in a fresh clone. Most backend tests use injected inference fixtures and do not require GPU hardware or model weights. Python tests require the installed Python dependencies.
+The verified development run passed 63 JavaScript tests and 16 Python tests. The regression using the locally reported frames is skipped when its ignored example recording is absent in a fresh clone. Most backend tests use injected inference fixtures and do not require GPU hardware or model weights. Python tests require the installed Python dependencies.
 
 In restricted automation environments where Node cannot spawn its test subprocesses, Node 24 supports running the JavaScript tests in one process:
 
@@ -165,7 +165,7 @@ Measured locally on the reported 210 MiB, 40.5-second 4K recording: the native b
 
 ### Cloud upload and analysis speed
 
-The cloud workspace defaults to **Device GPU** when browser WebGPU, WebCodecs and workers are available. Other browsers default to **Cloud Detailed**, which retains the source frame rate. Fast remains an explicit sampling option. Cloud Fast and Detailed prepare a smaller file before upload. For those cloud modes, a dedicated browser worker uses WebCodecs and the self-hosted Mediabunny 1.66.7 bundle to encode an H.264 MP4 analysis copy. Encoding runs independently of the interface. The original File remains available through its local playback URL; it is not uploaded in Fast or Detailed mode. Reopening or sharing a session plays the uploaded analysis copy. The copy has no audio; the original playback retains audio.
+The Hugging Face workspace defaults to **Cloud Detailed**, which prepares a smaller upload at the source frame rate and retains BoT-SORT/ReID analysis. Device GPU remains an explicit no-upload option because its tracking capabilities differ. GitHub Pages continues to use Device GPU without a backend. Fast remains an explicit sampling option. Cloud Fast and Detailed prepare a smaller file before upload. For those cloud modes, a dedicated browser worker uses WebCodecs and the self-hosted Mediabunny 1.66.7 bundle to encode an H.264 MP4 analysis copy. Encoding runs independently of the interface. The original File remains available through its local playback URL; it is not uploaded in Fast or Detailed mode. Reopening or sharing a session plays the uploaded analysis copy. The copy has no audio; the original playback retains audio.
 
 | Mode | Uploaded video | Detection coverage |
 | --- | --- | --- |
@@ -180,6 +180,8 @@ Preparation has progress and immediate cancellation. Unsupported WebCodecs/H.264
 At 3.9 Mbps, a 210 MiB original requires about 7.5 minutes just to transfer. A local reference encode of the reported 40.5-second 4K recording produced a 7.2 MiB copy; analysis of its 405 frames took 15.4 seconds on a warmed RTX 5060, excluding 16.3 seconds of local FFmpeg/NVENC preparation. That reference is not a browser or hosted end-to-end benchmark. Conversion speed depends on the visitor's hardware; transfer depends on their uplink; cloud inference and queue time vary. There is no 15–20 second total-time guarantee.
 
 After `npm run prepare:space`, replace `application.zip` at the root of the existing Space using its browser uploader and commit. This update needs no new Python dependencies or hardware changes. Wait for Running and reload the workspace; the Analysis mode selector confirms the new frontend is loaded. Verify browser conversion and a completed hosted analysis before treating the speed change as deployed and measured.
+
+A subsequent live upload check used a Detailed copy of the reported clip: 220,149,861 source bytes became 16,376,120 bytes (15.6 MiB), retaining all 1,280 frames at 31.579 fps. A synthetic body of that exact size transferred through the deployed Hugging Face API in 14.44 seconds, including session creation and three concurrent part uploads. The native local conversion took 48.94 seconds separately; actual browser conversion time is unverified. These stages must not be combined or described as a 14-second end-to-end run. At the measured 9.07 Mbps, an unchanged 1 GiB file would take about 947 seconds. A 30-second transfer of an unchanged 1 GiB requires approximately 286 Mbps before overhead (267 Mbps for decimal 1 GB). Video duration and bitrate determine analysis-copy size, so a universal 30-second cloud-upload limit is not guaranteed. Device GPU mode avoids transfer, with its documented tracking differences.
 
 To verify the adapter locally (this uses your local CPU/GPU, not ZeroGPU quota):
 

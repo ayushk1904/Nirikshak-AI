@@ -67,7 +67,8 @@ test('device analysis retains every frame, creates no upload, integrates playbac
     },
   });
   await controller.checkHealth();
-  assert.equal(controller.state.mode, 'browser');
+  assert.equal(controller.state.mode, 'detailed');
+  controller.setMode('browser');
   await controller.upload(new File(['large source bytes'], 'large.mp4'));
   assert.equal(controller.state.phase, 'complete');
   assert.equal(controller.state.uploadedBytes, 0);

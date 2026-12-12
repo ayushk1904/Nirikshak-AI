@@ -39,7 +39,10 @@ export function createUploadController({ onUpdate, onResults, prepare = prepareA
     }
     try { const health = await api('/api/health', { signal: AbortSignal.timeout(15000) }); state.available = health.available; state.runtime = health.runtime || 'local'; state.chunkUploadBytes = health.chunkUploadBytes || 0; state.maxUploadBytes = health.maxUploadBytes; state.error = ''; }
     catch (error) { state.available = false; state.error = error.message === 'Failed to fetch' ? unavailable : error.message; }
-    if (!modeChosen && (state.runtime === 'zerogpu' || !state.available)) state.mode = state.browserSupported ? 'browser' : 'detailed';
+    // Keep the hosted app's existing BoT-SORT/ReID analysis by default. Device
+    // GPU remains an explicit option because its tracking capabilities differ.
+    if (!modeChosen && state.runtime === 'zerogpu') state.mode = 'detailed';
+    else if (!modeChosen && !state.available) state.mode = state.browserSupported ? 'browser' : 'detailed';
     if (state.mode === 'browser' && state.browserSupported) state.error = '';
     onUpdate();
   }

@@ -7,6 +7,27 @@ test('upload validation accepts MP4 names with spaces and rejects empty, oversiz
   assert.match(validateVideo({ name: 'video.txt', size: 10 }), /MP4/);
   assert.match(validateVideo({ name: 'video.mp4', size: 0 }), /empty/);
   assert.match(validateVideo({ name: 'video.mp4', size: 1024 ** 3 + 1 }), /1 GB/);
+  assert.equal(validateVideo({ name: 'one-gigabyte.mp4', size: 1024 ** 3 }), '');
+});
+
+test('a GPU-capable visitor keeps cloud tracking and gets a compressed detailed upload by default on Hugging Face', async t => {
+  let preparedMode, browserCalls = 0;
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    calls.push(url);
+    return new Response(JSON.stringify({ available: true, runtime: 'zerogpu', maxUploadBytes: 1024 ** 3, chunkUploadBytes: 4 * 1024 ** 2 }), { headers: { 'content-type': 'application/json' } });
+  });
+  const controller = createUploadController({ browserSupported: () => true, onUpdate() {}, onResults() {},
+    async browserAnalyze() { browserCalls++; },
+    async prepare(file, { mode }) { preparedMode = mode; throw new Error('Preparation fixture stopped before transfer.'); },
+  });
+  await controller.checkHealth();
+  await controller.upload(new File(['source video'], 'large.mp4'));
+  assert.equal(preparedMode, 'detailed');
+  assert.equal(browserCalls, 0);
+  assert.deepEqual(calls, ['/api/health']);
+  assert.equal(controller.state.phase, 'failed');
+  controller.reset();
 });
 
 test('a completed video session can reopen without uploading or running inference again', async t => {
