@@ -10,7 +10,7 @@ import { detectionChatView, chatMessage } from './detection-chat-view.js';
 
 const app = document.querySelector('#app');
 patrols.upload = { id: 'upload', name: 'New recording', kind: 'upload', description: 'Start a fresh analysis', frames: [], alerts: [] };
-const state = { patrolId: 'upload', frameIndex: 0, playing: false, object: 'Any object', range: 'All times', severity: 'Any severity', type: 'Any type', selector: false, answer: null, questionIndex: null, chatMessages: [], chatDraft: '', chatContext: null };
+const state = { patrolId: 'upload', frameIndex: 0, playing: false, object: 'Any object', range: 'All times', severity: 'Any severity', type: 'Any type', selector: false, answer: null, questionIndex: null, chatMessages: [], chatDraft: '', chatContext: null, chatOpen: false };
 let playback;
 let stopVideoFrames;
 let videoEvents;
@@ -331,11 +331,11 @@ function activityLog() {
 }
 function assistant() {
   const p = patrol();
-  if (p.kind === 'detections') return detectionChatView(p, { messages: state.chatMessages, draft: state.chatDraft });
+  if (p.kind === 'detections') return '';
   return `<section class="panel assistant">${panelTitle('Ask about this patrol')}<p>${p.assistantSummary}</p><label class="sr-only" for="questions">Choose a suggested question</label><select id="questions" aria-label="Choose a suggested question"><option value="">Choose a suggested question... &nbsp; ↗</option>${p.questions.map((q, i) => `<option value="${i}">${q}</option>`).join('')}</select><div class="suggestions">${p.questions.map((q, i) => `<button class="text-link" data-action="ask" data-question="${i}">${q}</button>`).join('')}</div>${state.answer ? `<div class="mock-answer" role="status"><span class="eyebrow">NIRIKSHAK AI · PATROL ANSWER</span><p>${state.answer.text}</p><div class="answer-frames">${state.answer.frames.map(id => link(id, `${p.frames.find(f => f.id === id).time} ↗`, 'answer-chip')).join('')}</div></div>` : ''}</section>`;
 }
 function overview() {
-  return `${pageHeading(patrol().kind === 'detections' ? 'Analysis' : 'Patrol overview', '', true)}${metrics()}<div class="overview-grid"><div>${replay()}</div><aside class="overview-aside">${patrol().kind === 'detections' ? detectionSummary() + repeatedObjectSummary() : `<section class="panel patrol-alerts">${panelTitle('Patrol alerts', badge(pad(patrol().alerts.length)))}${patrol().alerts.map(alertCard).join('')}</section>`}${supportingFrames()}</aside>${activityLog()}<div>${assistant()}</div></div>`;
+  return `${pageHeading(patrol().kind === 'detections' ? 'Analysis' : 'Patrol overview', '', true)}${metrics()}<div class="overview-grid"><div>${replay()}</div><aside class="overview-aside">${patrol().kind === 'detections' ? detectionSummary() + repeatedObjectSummary() : `<section class="panel patrol-alerts">${panelTitle('Patrol alerts', badge(pad(patrol().alerts.length)))}${patrol().alerts.map(alertCard).join('')}</section>`}${supportingFrames()}</aside>${activityLog()}${patrol().kind === 'detections' ? '' : `<div>${assistant()}</div>`}</div>`;
 }
 function filters(label, values, selected, key) {
   return `<div class="filter-group" role="group" aria-label="${label} filter"><span class="eyebrow">${label.toUpperCase()}</span>${values.map(value => `<button class="filter ${selected === value ? 'active' : ''}" data-action="filter" data-key="${key}" data-value="${value}" aria-pressed="${selected === value}">${value}</button>`).join('')}</div>`;
@@ -384,14 +384,17 @@ function render() {
     document.body.classList.remove('modal-open');
     return;
   }
+  const chatInput = document.activeElement?.id === 'detection-chat-input' ? document.activeElement : null;
+  const chatSelection = chatInput ? [chatInput.selectionStart, chatInput.selectionEnd] : null;
+  const chatScroll = document.querySelector('.chat-transcript')?.scrollTop || 0;
   const oldVideo = document.querySelector('#patrol-video');
   const resumeTime = oldVideo?.dataset.patrol === state.patrolId ? oldVideo.currentTime : null;
   const active = ['frames', 'alerts'].includes(view) ? view : 'overview';
   const title = view === 'frames' ? 'Frame explorer' : view === 'alerts' ? 'Alerts' : 'Patrol overview';
   document.title = `Nirikshak AI · ${title}`;
-  app.innerHTML = `${header(active)}<main class="dashboard-main">${patrol().kind === 'upload' ? view === 'frames' || view === 'alerts' ? emptyWorkspace(view) : uploadOverview() : view === 'frames' ? frameExplorer() : view === 'alerts' ? id ? alertDetail(id) : alertHistory() : overview()}</main><input type="file" id="video-upload" accept="video/mp4,.mp4" hidden/>${state.selector ? selector() : ''}`;
+  app.innerHTML = `${header(active)}<main class="dashboard-main">${patrol().kind === 'upload' ? view === 'frames' || view === 'alerts' ? emptyWorkspace(view) : uploadOverview() : view === 'frames' ? frameExplorer() : view === 'alerts' ? id ? alertDetail(id) : alertHistory() : overview()}</main>${patrol().kind === 'detections' ? detectionChatView(patrol(), { messages: state.chatMessages, draft: state.chatDraft, open: state.chatOpen }) : ''}<input type="file" id="video-upload" accept="video/mp4,.mp4" hidden/>${state.selector ? selector() : ''}`;
   document.body.classList.toggle('modal-open', state.selector);
-  document.querySelectorAll('header, main').forEach(element => { element.inert = state.selector; });
+  document.querySelectorAll('header, main, .chat-widget').forEach(element => { element.inert = state.selector; });
   preserveVideoElement(oldVideo, document.querySelector('#patrol-video'));
   if (patrol().kind === 'upload') {
     const preview = document.querySelector('[data-upload-preview]');
@@ -401,15 +404,34 @@ function render() {
       preview.addEventListener('pause', () => { state.playing = false; }, { signal: videoEvents.signal });
     }
   } else bindRecordedVideo(resumeTime);
+  const transcript = document.querySelector('.chat-transcript');
+  if (transcript) transcript.scrollTop = chatScroll;
+  if (chatSelection && state.chatOpen && !state.selector) {
+    const input = document.querySelector('#detection-chat-input');
+    input?.focus({ preventScroll: true }); input?.setSelectionRange(...chatSelection);
+  }
 }
 function stopPlayback() { state.playing = false; clearInterval(playback); document.querySelector('#patrol-video')?.pause(); }
 function ask(index) { state.questionIndex = index; state.answer = answerQuestion(patrol(), patrol().questions[index]); render(); }
-function resetDetectionChat() { state.chatMessages = []; state.chatDraft = ''; state.chatContext = null; }
+function resetDetectionChat(close = true) { state.chatMessages = []; state.chatDraft = ''; state.chatContext = null; if (close) state.chatOpen = false; }
+function setDetectionChatOpen(open) {
+  const panel = document.querySelector('#detection-chat-panel');
+  const launcher = document.querySelector('[data-action="chat-toggle"]');
+  if (!panel || !launcher) return;
+  state.chatOpen = open; panel.hidden = !open;
+  launcher.setAttribute('aria-expanded', String(open));
+  launcher.setAttribute('aria-label', `${open ? 'Close' : 'Open'} detection chat`);
+  if (open) {
+    panel.querySelector('#detection-chat-input').focus({ preventScroll: true });
+    const transcript = panel.querySelector('.chat-transcript');
+    transcript.scrollTop = transcript.scrollHeight;
+  } else launcher.focus({ preventScroll: true });
+}
 function clearDetectionChat() {
-  resetDetectionChat();
+  resetDetectionChat(false);
   const panel = document.querySelector('.detection-chat');
   if (!panel) return;
-  panel.querySelector('.chat-transcript').innerHTML = '<p class="chat-welcome">What would you like to know? Answers use analyzed detections and link to supporting frames.</p>';
+  panel.querySelector('.chat-transcript').innerHTML = '<p class="chat-welcome">Ask about objects, counts or timestamps in this video.</p>';
   panel.querySelector('[data-action="chat-clear"]').hidden = true;
   const input = panel.querySelector('#detection-chat-input'); input.value = ''; input.focus({ preventScroll: true });
   panel.querySelector('[type="submit"]').disabled = true;
@@ -435,6 +457,7 @@ function sendDetectionQuestion() {
 function closeSelector() { state.selector = false; render(); returnFocus?.focus(); document.querySelector('[data-action="selector"]')?.focus(); }
 app.addEventListener('click', event => {
   const frameLink = event.target.closest('a.frame-link');
+  if (frameLink?.closest('.chat-widget')) setDetectionChatOpen(false);
   if (frameLink && frameLink.hash === location.hash) { event.preventDefault(); onRoute(); return; }
   const target = event.target.closest('[data-action]');
   if (!target) return;
@@ -445,6 +468,8 @@ app.addEventListener('click', event => {
   if (action === 'upload-export') { const url = uploads.exportResults(); if (url) { const download = document.createElement('a'); download.href = url; download.download = 'detections.json'; download.click(); } return; }
   if (action === 'upload-cancel') { uploads.cancel(); return; }
   if (action === 'upload-retry') { uploads.reconnect(); return; }
+  if (action === 'chat-toggle') { setDetectionChatOpen(!state.chatOpen); return; }
+  if (action === 'chat-close') { setDetectionChatOpen(false); return; }
   if (action === 'chat-clear') { clearDetectionChat(); return; }
   if (action === 'upload-new') { resetDetectionChat(); const url = new URL(location.href); url.searchParams.delete('job'); history.replaceState(null, '', url); stopPlayback(); uploads.reset(); state.patrolId = 'upload'; state.frameIndex = 0; location.hash = '#overview'; render(); return; }
   if (action === 'toggle-theme') { applyTheme(currentTheme() === 'dark' ? 'light' : 'dark'); return; }
@@ -504,6 +529,7 @@ app.addEventListener('dragover', event => { const area = event.target.closest('[
 app.addEventListener('dragleave', event => { const area = event.target.closest('[data-dropzone]'); if (area && !area.contains(event.relatedTarget)) area.classList.remove('dragging'); });
 app.addEventListener('drop', event => { const area = event.target.closest('[data-dropzone]'); if (area) { event.preventDefault(); area.classList.remove('dragging'); if (event.dataTransfer.files[0]) uploads.upload(event.dataTransfer.files[0]); } });
 document.addEventListener('keydown', event => {
+  if (!state.selector && state.chatOpen && event.key === 'Escape') { event.preventDefault(); setDetectionChatOpen(false); return; }
   if (!state.selector) return;
   if (event.key === 'Escape') closeSelector();
   if (event.key === 'Tab') {
