@@ -2,9 +2,12 @@
 
 Upload drone MP4 footage and review actual skyPeak object detections, timestamped bounding boxes, per-frame counts, filters, and evidence-linked answers. The home page gives a short introduction, explains that Nirikshan means Monitoring, and includes an interactive illustrated preview. **Start monitoring** leads to the upload area. Daily patrol and Safety incident remain clearly labeled simulations in the patrol selector.
 
+Open the [Hugging Face workspace](https://huggingface.co/spaces/ayushk1904/nirikshak-ai) for cloud analysis, or the [GitHub Pages app](https://ayushk1904.github.io/Nirikshak-AI/#overview) for Device GPU analysis. Both public apps work independently of the developer's PC. Cloud Detailed is the default on Hugging Face; Device GPU processes footage on the visitor's hardware without uploading it.
+
 ## Contents
 
 - [Run locally](#run-locally)
+- [Supported videos and modes](#supported-videos-and-modes)
 - [Upload and analyze](#upload-and-analyze)
 - [Build and verify](#build-and-verify)
 - [Fine-tune vehicle classification](#fine-tune-vehicle-classification)
@@ -48,16 +51,31 @@ python -m venv --system-site-packages .venv
 
 Use a PyTorch CUDA build compatible with your GPU and driver; see [PyTorch installation](https://docs.pytorch.org/get-started/). A CPU runtime remains supported.
 
+## Supported videos and modes
+
+The upload optimization applies to supported **MP4 videos up to the app's 1 GB limit (1,073,741,824 bytes)**. The MP4 extension alone does not establish codec support. Cloud Detailed and Cloud Fast require browser video decoding and H.264 encoding through WebCodecs; Original mode requires a codec the Python/OpenCV backend can decode. Device GPU requires a secure browser context, WebGPU, WebCodecs decoding, OffscreenCanvas and workers. If browser preparation is unsupported, select Original or export the footage as an H.264 MP4. Other containers must be converted to MP4 first.
+
+| Mode | Video transfer | Frame coverage | Tracking and review |
+| --- | --- | --- | --- |
+| Cloud Detailed (Hugging Face default) | Compressed copy, longest edge up to 960 px, target 3 Mbps | Source frame rate retained | BoT-SORT/ReID and repeated-appearance analysis |
+| Cloud Fast | Compressed copy, longest edge up to 960 px, target 1.5 Mbps | Up to 10 fps; brief events can be missed | BoT-SORT/ReID on the copy |
+| Original | Original MP4 bytes | Every source frame | Existing Python model and BoT-SORT/ReID |
+| Device GPU | No video upload | Every decoded frame | Short-term box-overlap tracking; use a cloud mode for appearance ReID and repeated-appearance analysis |
+
+The same trained detector is used across these modes. Its supported classes are pedestrian, people, bicycle, car, van, truck, tricycle, awning-tricycle, bus and motor; it does not detect every possible object. Compression can affect detection accuracy even when every frame is retained. Device GPU results stay in the current tab, so export JSON before closing or refreshing it.
+
+Preparation, transfer, GPU waiting and analysis are separate stages. Their durations depend on video length, resolution, codec, content, device performance and connection speed. Accepting a file within the size limit does not guarantee a particular completion time or that a long recording fits the free cloud GPU allocation. See [Cloud upload and analysis speed](#cloud-upload-and-analysis-speed) for the measured results and limits.
+
 ## Upload and analyze
 
 The dashboard starts with a single file drop area. Frames and Alerts have empty states until results are available; examples are accessible through **Try an example**. In results, click an object class to open its filtered frames. **Frame details** contains the analyzed image and model information.
 
 1. Click **Choose file**, or drag an MP4 onto the workspace. Files can be up to 1 GB.
-2. Upload progress appears first, followed by model loading and analysis progress.
+2. Cloud Detailed/Fast first prepare the analysis copy, then show upload progress, GPU waiting and analysis. Original mode uploads directly. Device GPU loads the model and analyzes locally without a video-transfer stage.
 3. The uploaded video can play while the model is preparing and analyzing. The same video element and playback position are preserved when detections arrive. Progress shows analyzed frames, processing FPS, GPU use, and an estimated remaining time once enough frames are available.
 4. Boxes follow the analyzed portion of the video. If playback goes ahead of analysis, the video continues and a message explains that boxes are pending; stale boxes are hidden. Seek back to an analyzed time or replay after completion to see all available detections. Playback never jumps to newly processed frames. Frame Explorer supports combined object and time filters.
 5. Use **Export JSON** to export JSON, **Cancel** to stop a job, or **New video** after a job finishes or is cancelled. Each upload has its own video, images, and results.
-6. **Repeated appearances** lists objects seen on two or more separate occasions, with a link to the start of each appearance. Continuous visibility counts as one appearance. A new appearance requires at least one second without an observation; short detection flicker does not count as a return. The quick question **Which objects appeared repeatedly?** provides the same evidence.
+6. In cloud/local Python analysis, **Repeated appearances** lists objects seen on two or more separate occasions, with a link to the start of each appearance. Continuous visibility counts as one appearance. A new appearance requires at least one second without an observation; short detection flicker does not count as a return. The quick question **Which objects appeared repeatedly?** provides the same evidence. Device GPU mode directs users to cloud analysis for this feature.
 
 Inference processes every frame of the file sent to the server at image size 960. Cloud Fast mode prepares a smaller copy at up to 10 fps before uploading; see the cloud modes below for the coverage tradeoff. Local analysis sends the original file. BoT-SORT maintains object track IDs, compensates for drone movement, and uses native detector features for appearance matching (ReID). New tracks require 25% confidence; observations down to 10% can maintain an existing track through weaker detections. The tracker configuration is in `scripts/drone-tracker.yaml`. Each upload starts an independent tracker; IDs apply only to that recording.
 
@@ -181,7 +199,18 @@ At 3.9 Mbps, a 210 MiB original requires about 7.5 minutes just to transfer. A l
 
 After `npm run prepare:space`, replace `application.zip` at the root of the existing Space using its browser uploader and commit. This update needs no new Python dependencies or hardware changes. Wait for Running and reload the workspace; the Analysis mode selector confirms the new frontend is loaded. Verify browser conversion and a completed hosted analysis before treating the speed change as deployed and measured.
 
-A subsequent live upload check used a Detailed copy of the reported clip: 220,149,861 source bytes became 16,376,120 bytes (15.6 MiB), retaining all 1,280 frames at 31.579 fps. A synthetic body of that exact size transferred through the deployed Hugging Face API in 14.44 seconds, including session creation and three concurrent part uploads. The native local conversion took 48.94 seconds separately; actual browser conversion time is unverified. These stages must not be combined or described as a 14-second end-to-end run. At the measured 9.07 Mbps, an unchanged 1 GiB file would take about 947 seconds. A 30-second transfer of an unchanged 1 GiB requires approximately 286 Mbps before overhead (267 Mbps for decimal 1 GB). Video duration and bitrate determine analysis-copy size, so a universal 30-second cloud-upload limit is not guaranteed. Device GPU mode avoids transfer, with its documented tracking differences.
+A live upload check used a Cloud Detailed copy of the reported 40.5-second clip:
+
+| Measurement | Verified result | Scope |
+| --- | --- | --- |
+| Original file | 220,149,861 bytes, about 210 MiB | The specific test clip |
+| Analysis copy | 16,376,120 bytes, about 15.6 MiB | All 1,280 frames retained at 31.579 fps |
+| Native local preparation | 48.94 seconds | Separate conversion benchmark; browser conversion time is unverified |
+| Live transfer | 14.44 seconds, about 9.07 Mbps | Synthetic bytes matching the copy's size; includes session creation and three concurrent part uploads |
+
+**The 14.44-second result is a transfer measurement, not a browser end-to-end completion time or a test of uploading an unchanged 1 GB file.** Preparation, GPU waiting and analysis add time. The same optimized path applies to other supported MP4s, but their compression ratio and timings will differ.
+
+At the measured transfer rate, an unchanged 1 GiB file would take about 947 seconds. Sending that file in 30 seconds requires approximately 286 Mbps before overhead (267 Mbps for decimal 1 GB). Video duration and bitrate determine analysis-copy size, so **a universal 30-second cloud-upload limit is not guaranteed**. Device GPU mode avoids video transfer, with its documented tracking differences.
 
 To verify the adapter locally (this uses your local CPU/GPU, not ZeroGPU quota):
 
@@ -197,7 +226,7 @@ Open `http://localhost:7860`. Node's internal port 5173 must be available. The h
 
 The selected original video is immediately playable from a browser object URL while uploading. That same video buffer remains in use when detection results arrive, so the browser does not download the uploaded MP4 again. Reopened sessions without the original local file use cloud video streaming. Choosing a new recording releases the previous object URL.
 
-Cloud uploads use three parallel 4 MB parts. Each part can retry twice after transient connection failures; received parts are not uploaded again. The server writes each part at its original byte offset and starts inference only after every part arrives. Local uploads and older servers retain the original single-stream API. Neither route compresses the video, removes frames, or changes detection settings. Progress shows transferred MB, measured Mbps, and an estimated remaining time. It updates the status panel at most five times per second without rebuilding the video player.
+Cloud uploads use three parallel 4 MB parts. Each part can retry twice after transient connection failures; received parts are not uploaded again. The server writes each part at its original byte offset and starts inference only after every part arrives. Local uploads and older servers retain the original single-stream API. The transport preserves the selected upload file byte for byte; Cloud Detailed/Fast perform their compression before this transfer stage. Progress shows transferred MB, measured Mbps, and an estimated remaining time. It updates the status panel at most five times per second without rebuilding the video player.
 
 The hosted Gradio gateway disables Gradio's SSR proxy because the dashboard already serves its own HTML. This removes one HTTP hop from uploads and media requests. Internet transfer speed still differs from reading a local file. A 220 MB original takes roughly 4 minutes at 7.6 Mbps or 40 minutes at 0.7 Mbps, before analysis; these are illustrative estimates and network rates vary. Parallel uploads improve resilience but cannot exceed the available uplink.
 
@@ -233,7 +262,7 @@ The simulated patrols retain the original local SVG recreation and 1.4-second il
 
 ## Technical architecture
 
-The frontend uses browser-native JavaScript modules, HTML, CSS, an HTML video player, and SVG overlays. There is no frontend framework or npm dependency installation. Node provides the HTTP server and job orchestration. Python runs the model and tracking algorithms locally.
+The frontend uses browser-native JavaScript modules, HTML, CSS, an HTML video player and SVG overlays, without a frontend framework. Local Python analysis needs no npm dependency installation. Preparing browser/deployment assets uses the pinned ONNX Runtime Web build dependency. Node provides server uploads and job orchestration; Python runs cloud/local inference and BoT-SORT/ReID, while Device GPU runs the exported model in a browser worker.
 
 ```mermaid
 flowchart TD
@@ -638,8 +667,8 @@ Invoke-RestMethod 'http://127.0.0.1:5173/api/health'
 
 ## Storage and deployment boundaries
 
-`.gitignore` excludes `.venv/`, `node_modules/`, `dist/`, `artifacts/`, `public/inference/`, Python caches, model `.pt` files, and source MP4s in `videos/`. Source code, tests, configuration, and documentation are versioned. Uploaded footage and annotations are not uploaded to an external inference service by this implementation.
+`.gitignore` excludes `.venv/`, `node_modules/`, `dist/`, `artifacts/`, `public/inference/`, generated browser model/runtime folders, Python caches, model `.pt` files and source MP4s in `videos/`. Source code, tests, configuration and documentation are versioned. Prepared public model/runtime assets are deployed separately on `gh-pages`. Cloud modes send the selected original or analysis copy to the hosting server; Device GPU keeps footage and detection results on the visitor's device. Training annotations are local artifacts and are excluded from deployment packages.
 
 The local static server blocks direct access to dotfiles and the `artifacts`, `models`, `videos`, `scripts`, and `tests` routes. Job media is served through the API's constrained media routes. This is a loopback development service with no account authentication, automatic retention cleanup, or distributed job scheduler.
 
-GitHub Pages serves static frontend files and cannot run Node, Python, CUDA, or the model worker. A public analysis deployment needs an appropriately provisioned backend and weights, with the frontend and API reachable under the same origin or a deliberately configured proxy. Authentication, HTTPS, storage retention, and resource controls must be designed for that deployment. A Git push alone does not provision the GPU service.
+GitHub Pages serves static frontend/model assets and cannot run Node, Python or CUDA. Its Device GPU route executes inference on the visitor's hardware; cloud analysis uses the linked Hugging Face service. Server analysis requires its backend and weights to be deployed separately. GitHub source pushes do not automatically update the Hugging Face Space or the prepared `gh-pages` package.
