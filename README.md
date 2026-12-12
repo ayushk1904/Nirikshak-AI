@@ -9,6 +9,7 @@ Open the [Hugging Face workspace](https://huggingface.co/spaces/ayushk1904/nirik
 - [Run locally](#run-locally)
 - [Supported videos and modes](#supported-videos-and-modes)
 - [Upload and analyze](#upload-and-analyze)
+- [Detection chat](#detection-chat)
 - [Build and verify](#build-and-verify)
 - [Fine-tune vehicle classification](#fine-tune-vehicle-classification)
 - [Hosting](#hosting)
@@ -93,6 +94,24 @@ An appearance gallery retains detector features after the short-term tracker los
 
 Uploads, sampled images, and generated results stay in the ignored `artifacts/uploads/` directory. They are served only through the local session API and are not included in static builds or Git commits. Completed sessions can be restored; interrupted incomplete analysis must be run again. One video is processed at a time. The upload API streams files to disk rather than loading the entire MP4 into memory. MP4 byte-range responses support playback and seeking.
 
+## Detection chat
+
+Uploaded recordings include a **Detection chat** panel with a typed conversation instead of preset question buttons. It runs entirely in the browser using the recording's detection data, requires no API key or paid language model, and works with cloud and Device GPU results. It supports basic English detection queries and short follow-ups, rather than arbitrary video reasoning.
+
+| Example question | Answer uses |
+| --- | --- |
+| How many cars were visible? | Maximum per-frame count and supporting timestamps; repeated observations are not counted as unique objects |
+| What about trucks? | The previous question's intent with the newly requested class |
+| When did the bus first appear? | First recorded matching detection |
+| What was detected at 00:10? | The analyzed frame covering that video timestamp |
+| How many cars between 2 and 3 seconds? | Detections within the requested time range |
+| When was track 7 last seen? | The requested tracker ID's recorded sightings |
+| Which cars appeared repeatedly? | Appearance histories and possible-match caveats; cloud tracking is required |
+
+Press **Enter** to send, **Shift+Enter** for a new line, or use **Send**. Replies link to evidence frames and record the analyzed coverage available when the question was asked. Old answers remain snapshots while inference continues; ask again for updated results. New results do not replace the input or interrupt typing. Questions are limited to 500 characters, and the current recording retains the latest 20 exchanges in memory. **Clear chat**, changing recordings or reloading resets the conversation; chat is not stored or transmitted to an external service. The simulated example patrols retain their separate preset explanations.
+
+The assistant reports estimated IDs separately from verified unique objects and describes positions only within the image. It cannot determine colors, speed, identity, license plates, intent or event causes from the saved detection records. Unsupported questions receive a limitation/help response; invalid timestamps and unprocessed video portions are not treated as analyzed evidence. User input and answer text are escaped before rendering.
+
 ## Build and verify
 
 ```sh
@@ -104,7 +123,7 @@ node scripts/serve.mjs --dist
 
 The build copies the frontend and public assets to `dist/`. This includes any locally generated files in `public/inference/`; Git ignore rules do not remove them from a local build. Uploaded recordings in `artifacts/uploads/` are outside that copied directory. Serving the build with the command above retains the local upload API and uses the weights from `models/`. Hash routes work without a server-side route fallback. The tests cover original patrol behavior, detection-data validation, time/class filters, video byte ranges, upload validation, incremental results, cancellation, and session isolation.
 
-The verified development run passed 63 JavaScript tests and 16 Python tests. The regression using the locally reported frames is skipped when its ignored example recording is absent in a fresh clone. Most backend tests use injected inference fixtures and do not require GPU hardware or model weights. Python tests require the installed Python dependencies.
+The verified development run passed 72 JavaScript tests and 16 Python tests. The regression using the locally reported frames is skipped when its ignored example recording is absent in a fresh clone. Most backend tests use injected inference fixtures and do not require GPU hardware or model weights. Python tests require the installed Python dependencies.
 
 In restricted automation environments where Node cannot spawn its test subprocesses, Node 24 supports running the JavaScript tests in one process:
 

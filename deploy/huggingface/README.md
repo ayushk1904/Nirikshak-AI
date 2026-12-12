@@ -32,6 +32,12 @@ Your original plays locally in the current session. Reopened/shared sessions
 play the uploaded copy. Preparation and shared GPU waiting add time; a fixed
 15–20-second total is not guaranteed.
 
+After results appear, use **Detection chat** to type questions about classes,
+counts, timestamps, tracks and repeat appearances. Answers are computed in the
+browser from analyzed detections and link to evidence frames. No API key is
+required. Counts are not verified unique identities; unsupported questions
+receive a limitation response. Chat history stays in the current tab.
+
 Choose **ZeroGPU** hardware in this Space's settings. Do not choose a paid GPU.
 Open the Space through its Hugging Face page to use its sign-in and quota handling.
 
